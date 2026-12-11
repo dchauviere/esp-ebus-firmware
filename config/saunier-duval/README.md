@@ -1,6 +1,6 @@
 # Saunier Duval — pompe à chaleur (groupe Vaillant, fabricant 0xB5)
 
-`pac.json` décrit les 18 commandes de **lecture** de l'installation PAC décrite dans
+`pac.json` décrit les 26 commandes de **lecture** de l'installation PAC décrite dans
 `docs/configuration-installation-pac.md` (dépôt racine). Le fichier suit le format
 compact une-commande-par-ligne des autres dossiers de `config/`.
 
@@ -27,6 +27,14 @@ topologie complète dans `docs/observations-bus-pac-2025-12-10.md` (§2).
 | `16` | `Mipro/Hc1ActualFlowTempDesired` | `B5 24 06 02 00 02 00 07 00` | `exp_celsius` | 60 s |
 | `17` | `VR70/Mc2Operation` | `B5 23 04 02`, maître→maître | `uint8`, `data1c_celsius` | passive |
 | `18` | `VR70/SetActorState` | `B5 23 08`, maître→maître | `uint8` | passive |
+| `19` | `HMU/TargetFlowTemp` | live monitor `B5 1A 05 FF 32 1F` | `data2c_celsius` | 60 s |
+| `20` | `HMU/CurrentConsumedPower` | live monitor `B5 1A 05 FF 32 24` | `int8_kw_div10` | 60 s |
+| `21` | `HMU/CurrentYieldPower` | live monitor `B5 1A 05 FF 32 23` | `int8_kw_div10` | 60 s |
+| `22` | `HMU/CurrentCompressorUtil` | live monitor `B5 1A 05 FF 32 25` | `int8_percent` | 60 s |
+| `23` | `HMU/SourceTempInput` | live monitor `B5 1A 05 FF 32 22` | `data2c_celsius` | 60 s |
+| `24` | `HMU/SourceTempOutput` | live monitor `B5 1A 05 FF 32 27` | `data2c_celsius` | 60 s |
+| `25` | `HMU/CompressorHours` | live monitor `B5 1A 05 FF 34 00` | `uint16_hour` | 300 s |
+| `26` | `HMU/CompressorStarts` | live monitor `B5 1A 05 FF 34 01` | `uint16` | 300 s |
 
 `Z` vaut 0 pour la zone 1 (radiateurs, sous-sol) et 1 pour la zone 2 (plafonds
 chauffants, rez-de-chaussée, circuit mixé MC2 du VR_70).
@@ -52,6 +60,49 @@ Dans les réponses `B5 24`, les 4 premiers octets esclaves répètent le préfix
 requête ; la valeur EXP est en **position 5** (1-based, cf.
 `docs/configuration-installation-pac.md`, notes techniques).
 
+## La famille live monitor (clés 19–26)
+
+Les clés 19–24 lisent la famille `B5 1A 05 FF 32 <ext>` et les clés 25–26 la famille
+`B5 1A 05 FF 34 <ext>` du HMU (fabricant 0xB5, SB 0x1A, premier octet DD 0x05) :
+`08.hmu.tsp:31` (`@base(MF, 0x1a, 0x5, 0xff, 0x32)`) et `08.hmu.tsp:256`
+(`@base(MF, 0x1a, 0x5, 0xff, 0x34)`), génération SW 0305 / HW 8802 (pas la variante
+HW5103, cf. `docs/observations-bus-pac-2025-12-10.md` §1). Dans les réponses, les
+3 premiers octets esclaves sont ignorés (`ign: IGN` avec `@maxLength(3)`,
+`08.hmu.tsp:32-34`) : la valeur est en **position 4**.
+
+Types sourcés du CSV archivé vérifié par la communauté
+(`ebusd-configuration/archived/en/vaillant/08.hmu.csv`, base `B51A 05FF32` / `05FF34`) :
+
+| Clé | Champ | Type ebusd | Profil firmware |
+|---|---|---|---|
+| 19 | TargetFlowTemp | `temp` (= D2C, ÷256) | `data2c_celsius` |
+| 20 | CurrentConsumedPower | `D1B`, div 10, kW | `int8_kw_div10` |
+| 21 | CurrentYieldPower | `D1B`, div 10, kW | `int8_kw_div10` |
+| 22 | CurrentCompressorUtil | `D1B`, div 1, % | `int8_percent` (nouveau) |
+| 23 | SourceTempInput | `temp` (= D2C, ÷256) | `data2c_celsius` |
+| 24 | SourceTempOutput | `temp` (= D2C, ÷256) | `data2c_celsius` |
+| 25 | CompressorHours | `UIN`, h | `uint16_hour` |
+| 26 | CompressorStarts | `UIN` | `uint16` |
+
+Limites connues, à valider à la première mise sous tension (lecture seule) :
+
+- Les exemples `@Ebus.example` du `.tsp` pour `CurrentCompressorUtil` (22 % / 52 %)
+  sont **incohérents avec tous les types plausibles** (`08.hmu.tsp:192-193` :
+  la réponse `0aff083867 01…` ne décode ni en D1B, ni en D2C, ni en EXP vers 22 %) ;
+  le CSV archivé (`D1B`, div 1) est retenu, mais une valeur > 100 % ou aberrante sur
+  le bus réel signalera un layout différent à corriger.
+- Le préfixe `FF 34` de la famille heures est **HW/SW-dépendant** : le CSV archivé
+  note « ff34 prefix also seen as e534 in PR 330 » (`08.hmu.tsp:260`). Si les clés
+  25–26 ne répondent pas, réessayer avec `e5` à la place de `ff`
+  (`08b51a05e53400…`).
+- Contrairement à la famille `00 32` (live monitor « service », `08.hmu.tsp:1265`
+  : « EnableLiveMonitorMain message needs to be sent before the read message
+  works »), la famille `FF 32` se lit **directement**, sans message d'activation ;
+  c'est elle qui est utilisée ici.
+- La famille `00 32` (LiveMonitor*, `@auth("service")`) n'est pas utilisée : elle
+  exige l'activation préalable via `B5 03 02 00 03` (une écriture) et les valeurs
+  y sont doublons des clés 19–22.
+
 ## Lecture seule — limites
 
 - Toutes les commandes ont `write_cmd` vide : le firmware v1 n'écrit rien sur le
@@ -75,8 +126,8 @@ curl -f -X POST -H 'Content-Type: application/json' \
   "http://192.168.x.x/api/v1/app/commands/upload"
 ```
 
-Le fichier utilise 18 des 64 commandes, au maximum 4 champs par commande, et ses
-clés, noms et noms de champs occupent environ 700 des 2048 octets du pool de
+Le fichier utilise 26 des 64 commandes, au maximum 4 champs par commande, et ses
+clés, noms et noms de champs occupent environ 815 des 2048 octets du pool de
 chaînes. L'upload fusionne par clé : il ne supprime pas les commandes
 précédemment chargées qui ne sont pas dans ce fichier.
 

@@ -16,5 +16,13 @@
 {"key":"15","name":"Mipro/Zone2/RoomTemp","read_cmd":"15b52406020003010f00","write_cmd":"","interval":60,"master":false,"fields":[{"name":"room","profile":"exp_celsius","position":5,"ha_profile":"sensor_temperature"}]},
 {"key":"16","name":"Mipro/Hc1ActualFlowTempDesired","read_cmd":"15b52406020002000700","write_cmd":"","interval":60,"master":false,"fields":[{"name":"desired","profile":"exp_celsius","position":5,"ha_profile":"sensor_temperature"}]},
 {"key":"17","name":"VR70/Mc2Operation","read_cmd":"52b5230402","write_cmd":"","interval":0,"master":true,"fields":[{"name":"status","profile":"uint8","position":3},{"name":"flowtempdesired","profile":"data1c_celsius","position":4,"ha_profile":"sensor_temperature"}]},
-{"key":"18","name":"VR70/SetActorState","read_cmd":"52b52308","write_cmd":"","interval":0,"master":true,"fields":[{"name":"r1","profile":"uint8","position":2},{"name":"r3","profile":"uint8","position":4}]}
+{"key":"18","name":"VR70/SetActorState","read_cmd":"52b52308","write_cmd":"","interval":0,"master":true,"fields":[{"name":"r1","profile":"uint8","position":2},{"name":"r3","profile":"uint8","position":4}]},
+{"key":"19","name":"HMU/TargetFlowTemp","read_cmd":"08b51a05ff321f","write_cmd":"","interval":60,"master":false,"fields":[{"name":"target","profile":"data2c_celsius","position":4,"ha_profile":"sensor_temperature"}]},
+{"key":"20","name":"HMU/CurrentConsumedPower","read_cmd":"08b51a05ff3224","write_cmd":"","interval":60,"master":false,"fields":[{"name":"power","profile":"int8_kw_div10","position":4,"ha_profile":"sensor_power"}]},
+{"key":"21","name":"HMU/CurrentYieldPower","read_cmd":"08b51a05ff3223","write_cmd":"","interval":60,"master":false,"fields":[{"name":"power","profile":"int8_kw_div10","position":4,"ha_profile":"sensor_power"}]},
+{"key":"22","name":"HMU/CurrentCompressorUtil","read_cmd":"08b51a05ff3225","write_cmd":"","interval":60,"master":false,"fields":[{"name":"modulation","profile":"int8_percent","position":4}]},
+{"key":"23","name":"HMU/SourceTempInput","read_cmd":"08b51a05ff3222","write_cmd":"","interval":60,"master":false,"fields":[{"name":"source_in","profile":"data2c_celsius","position":4,"ha_profile":"sensor_temperature"}]},
+{"key":"24","name":"HMU/SourceTempOutput","read_cmd":"08b51a05ff3227","write_cmd":"","interval":60,"master":false,"fields":[{"name":"source_out","profile":"data2c_celsius","position":4,"ha_profile":"sensor_temperature"}]},
+{"key":"25","name":"HMU/CompressorHours","read_cmd":"08b51a05ff3400","write_cmd":"","interval":300,"master":false,"fields":[{"name":"hours","profile":"uint16_hour","position":4,"ha_profile":"sensor_total"}]},
+{"key":"26","name":"HMU/CompressorStarts","read_cmd":"08b51a05ff3401","write_cmd":"","interval":300,"master":false,"fields":[{"name":"starts","profile":"uint16","position":4}]}
 ]
