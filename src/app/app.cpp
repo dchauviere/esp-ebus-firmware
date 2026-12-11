@@ -18,7 +18,7 @@
 #include "network/http.hpp"
 #include "network/http_utils.hpp"
 #include "network/sntp.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/adapter_version.hpp"
 #include "system/device_identity.hpp"
 #include "system/device_status.hpp"
@@ -67,12 +67,18 @@ void App::initPlatform() {
 
   calcUniqueId();
   loadAdapterHwVersionFromEfuse();
+#if defined(SHIELD_V5)
+  // eBUS Adapter Shield v5: status LED is the blue one on GPIO9
+  // (shared with the on-board button, cf. adapter.ebusd.eu/v5 I/O table)
+  NetworkManager::setStatusLedPin(STATUS_LED_PIN);
+#else
   if (getAdapterHwVersionRaw() >=
       static_cast<uint8_t>(AdapterHwVersionEfuse::v7_0)) {
-    WifiNetworkManager::setStatusLedPin(5);
+    NetworkManager::setStatusLedPin(5);
   } else {
-    WifiNetworkManager::setStatusLedPin(3);
+    NetworkManager::setStatusLedPin(3);
   }
+#endif
 
 #if !defined(EBUS_INTERNAL)
   bus.begin();
@@ -93,8 +99,12 @@ bool App::initConfig() {
 }
 
 void App::initNetwork() {
-  WifiNetworkManager::begin(&config_manager_);
+  NetworkManager::begin(&config_manager_);
+#if !defined(SHIELD_V5)
+  // Captive DNS only serves the WiFi AP fallback portal; the Ethernet
+  // build has no AP mode.
   startCaptiveDns();
+#endif
 }
 
 #if defined(EBUS_INTERNAL)
@@ -165,7 +175,7 @@ bool App::initServices() {
          mqtt_ha_.publishComponent(command, field_idx, remove);
        },
        [this]() { mqtt_ha_.onMqttConnected(); }});
-  WifiNetworkManager::setStaIpAssignedCallback(
+  NetworkManager::setStaIpAssignedCallback(
       [](const std::string& ip_address) {
         if (App* app = App::instance()) app->onStaIpAssigned(ip_address);
       });

@@ -3,3 +3,6 @@ dependencies:
   joltwallet/littlefs: "*"
   espressif/mdns: "*"
   espressif/mqtt: "*"
+  # W5500 SPI Ethernet driver (moved out of ESP-IDF in IDF 6.x); used by the
+  # eBUS Adapter Shield v5 builds (SHIELD_V5), cf. src/network/eth_network_manager.cpp
+  espressif/w5500: "*"

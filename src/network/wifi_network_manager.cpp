@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
+#if !defined(SHIELD_V5)
+
 #include "network/wifi_network_manager.hpp"
 
 #include <arpa/inet.h>
@@ -624,3 +627,5 @@ void appendWifiStatus(ebus::detail::JsonWriter& writer) {
   writer.writeField("hostname", WifiNetworkManager::getHostname());
   writer.writeField("mac_address", WifiNetworkManager::macAddress());
 }
+
+#endif  // !SHIELD_V5

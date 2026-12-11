@@ -17,7 +17,7 @@
 #include "app/ebus_accessor.hpp"
 #include "app/mqtt_ha.hpp"
 #include "main.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/device_status.hpp"
 #include "system/logger.hpp"
 
@@ -405,7 +405,7 @@ void Mqtt::taskFunc(void* arg) {
                 writer.writeField("largest", info.largest_free_block);
                 writer.writeField("min", info.minimum_free_bytes);
               }
-              writer.writeField("rssi", WifiNetworkManager::rssi());
+              writer.writeField("rssi", NetworkManager::rssi());
               uint32_t err_total = 0;
               uint32_t msg_active = 0;
               uint32_t msg_total = 0;

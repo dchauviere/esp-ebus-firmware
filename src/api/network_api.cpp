@@ -16,7 +16,7 @@
 #include "network/http.hpp"
 #include "network/http_utils.hpp"
 #include "network/sntp.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/device_status.hpp"
 #include "system/system_monitor.hpp"
 
@@ -26,7 +26,10 @@ bool NetworkApi::registerHandlers(httpd_handle_t server) {
   if (server == nullptr) return false;
 
   registerUri("/api/v1/network", HTTP_GET, handleNetwork);
+#if !defined(SHIELD_V5)
+  // esp_wifi is not started on the Ethernet (Shield v5) build.
   registerUri("/api/v1/network/wifi/scan", HTTP_POST, handleWifiScan);
+#endif
 
   return true;
 }
@@ -70,6 +73,7 @@ esp_err_t NetworkApi::handleNetwork(httpd_req_t* req) {
   return response.finish();
 }
 
+#if !defined(SHIELD_V5)
 esp_err_t NetworkApi::handleWifiScan(httpd_req_t* req) {
   HttpUtils::ChunkedResponse response(req);
   wifi_scan_config_t scan_config = {};
@@ -153,5 +157,6 @@ esp_err_t NetworkApi::handleWifiScan(httpd_req_t* req) {
   esp_wifi_clear_ap_list();
   return response.finish();
 }
+#endif  // !SHIELD_V5
 
 #endif

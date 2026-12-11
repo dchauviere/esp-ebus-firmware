@@ -13,7 +13,7 @@
 
 #include "app/ebus_accessor.hpp"
 #include "app/mqtt.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/device_status.hpp"
 #include "system/logger.hpp"
 #endif
@@ -78,9 +78,9 @@ esp_err_t StatusApi::handleHealth(httpd_req_t* req) {
     writer.writeField("uptime",
                       static_cast<uint64_t>(esp_timer_get_time() / 1000ULL));
     writer.writeField("reset_code", DeviceStatus::resetCode());
-    writer.writeField("rssi", WifiNetworkManager::rssi());
+    writer.writeField("rssi", NetworkManager::rssi());
     writer.writeField("wifi_reconnects",
-                      WifiNetworkManager::getReconnectCount());
+                      NetworkManager::getReconnectCount());
     writer.writeField("mqtt_connected", DeviceStatus::mqtt().isConnected());
     writer.writeField("error_rate_pct", error_rate);
     writer.writeField("breaker_open", breaker_open);

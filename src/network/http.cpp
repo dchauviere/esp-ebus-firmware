@@ -19,7 +19,7 @@
 #include "app/command_manager.hpp"
 #include "main.hpp"
 #include "network/http_utils.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/logger.hpp"
 
 static httpd_handle_t config_server = nullptr;
@@ -66,8 +66,14 @@ esp_err_t handleRestart(httpd_req_t* req) {
 }
 
 esp_err_t handleNotFound(httpd_req_t* req) {
-  if (!WifiNetworkManager::isStaConnected() &&
-      WifiNetworkManager::getMode() != WIFI_MODE_STA) {
+#if defined(SHIELD_V5)
+  // Ethernet build: the captive-portal redirect only makes sense when the
+  // WiFi AP fallback can be up, which never happens on the W5500 build.
+  if (!NetworkManager::isStaConnected()) {
+#else
+  if (!NetworkManager::isStaConnected() &&
+      NetworkManager::getMode() != WIFI_MODE_STA) {
+#endif
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Location", "/config");

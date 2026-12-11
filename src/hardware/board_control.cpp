@@ -45,6 +45,7 @@ void restart() {
 }
 
 void checkReset() {
+#if defined(RESET_PIN)
   // check if RESET_PIN being hold low and reset
   configureGpioInputPullup(RESET_PIN);
   uint32_t reset_start = (uint32_t)(esp_timer_get_time() / 1000ULL);
@@ -54,4 +55,5 @@ void checkReset() {
       restart();
     }
   }
+#endif
 }
