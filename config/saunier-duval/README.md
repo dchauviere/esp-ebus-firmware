@@ -82,9 +82,23 @@ précédemment chargées qui ne sont pas dans ce fichier.
 
 ## Exemple de lecture MQTT
 
-Le firmware publie les valeurs décodées sur `ebusd/<circuit>/<name>`, format
-compatible ebusd :
+Le firmware publie les valeurs décodées sur `<root>values/<nom-de-commande>`, où
+`<root>` vaut par défaut `ebus/<device-id>/` (client `ebus-<device-id>`, LWT sur
+`<root>available`) et reste configurable via la clé `rootTopic` de l'interface web.
+Le nom de commande est celui de `pac.json`, en minuscules (les `/` du nom sont
+conservés). Le payload est un objet JSON plat, une entrée par champ, valeurs
+décodées (unité et décimales issus du profil, mais **sans** l'unité dans le
+payload — l'unité est portée par l'entité découverte HA) :
 
 ```
-ebusd/mipro/zone1/roomtempdesired {"desired":{"value":21.5,"unit":"°C"}}
+ebus/<device-id>/values/mipro/zone1/roomtempdesired  {"value":21.5}
+ebus/<device-id>/values/hmu/status01  {"flowtemp":55.0,"returntemp":48.5,"hwctemp":48.9,"pumpstate":100}
 ```
+
+(champ unique → clé forcée à `value`, cf. `src/app/command.cpp:322-324` ;
+commandes multi-champs → clés = noms des champs de `pac.json`)
+
+Les topics ne sont pas retenus (`retain` = 0 pour les valeurs) ; seules les
+configurations de découverte Home Assistant le sont. À noter : ce format n'est pas
+celui d'ebusd (`ebusd/<circuit>/<name>` + `{"Champ":{"value":..,"unit":..}}`) —
+c'est assumé, seul le pilotage depuis HA compte (cf. fact 4 de `AGENTS.md`).
