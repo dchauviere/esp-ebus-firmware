@@ -1,4 +1,5 @@
 [
+  {"name": "exp_celsius", "datatype": "EXP", "unit": "°C", "divider": 1, "digits": 1, "min": -50, "max": 180},
   {"name": "data2c_celsius", "datatype": "DATA2C", "unit": "°C", "divider": 1, "digits": 1, "min": -50, "max": 180},
   {"name": "data2b_celsius", "datatype": "DATA2B", "unit": "°C", "divider": 1, "digits": 1, "min": -50, "max": 180},
   {"name": "data1c_celsius", "datatype": "DATA1C", "unit": "°C", "divider": 1, "digits": 1, "min": 0, "max": 75},
