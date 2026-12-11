@@ -20,7 +20,7 @@
 #include "main.hpp"
 #include "network/captive_dns.hpp"
 #include "network/sntp.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/adapter_version.hpp"
 #include "system/device_identity.hpp"
 #include "system/esp_ota_manager.hpp"

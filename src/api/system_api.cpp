@@ -25,7 +25,7 @@
 #include "network/captive_dns.hpp"
 #include "network/http.hpp"
 #include "network/http_utils.hpp"
-#include "network/wifi_network_manager.hpp"
+#include "network/network_manager.hpp"
 #include "system/adapter_version.hpp"
 #include "system/device_identity.hpp"
 #include "system/device_status.hpp"
@@ -152,7 +152,7 @@ esp_err_t SystemApi::handleTasks(httpd_req_t* req) {
       add_thread("espota", DeviceStatus::espOtaManager().getTaskHandle(),
                  app::limits::Task::espota_stack);
 #endif
-      add_thread("status_led", WifiNetworkManager::getStatusLedTaskHandle(),
+      add_thread("status_led", NetworkManager::getStatusLedTaskHandle(),
                  app::limits::Task::status_led_stack);
       add_thread("system_monitor", DeviceStatus::monitor().taskHandle(),
                  app::limits::Task::system_monitor_stack);
