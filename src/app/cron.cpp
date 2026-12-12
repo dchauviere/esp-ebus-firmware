@@ -24,6 +24,8 @@
 #include "app/command_manager.hpp"
 #include "app/detail/cron.hpp"
 #include "app/ebus_accessor.hpp"
+#include "config/app_config.hpp"
+#include "system/device_status.hpp"
 #include "system/logger.hpp"
 
 Cron::Cron(CommandManager& commands) : commands_(commands) {}
@@ -501,6 +503,18 @@ void Cron::tick() {
         continue;
 
       rule.last_triggered_minute = minute_stamp;
+
+      // Fact n°5 (safety): cron writes require the explicit busWriteEnabled
+      // opt-in. The rule is marked as triggered so it does not fire later
+      // within the same minute, but no bus write is scheduled.
+      if (!DeviceStatus::config().bus.write_enabled) {
+        char buf[128];
+        snprintf(buf, sizeof(buf),
+                 "Cron write rejected, read-only mode: %s",
+                 rule.id.c_str());
+        logger.warn(buf);
+        continue;
+      }
 
       Command* command = commands_.findCommand(rule.command_key);
       if (command == nullptr || !command->hasWriteCmd()) {

@@ -678,6 +678,13 @@ void Mqtt::handleRead(std::string_view payload) {
 }
 
 void Mqtt::handleWrite(std::string_view payload) {
+  // Fact n°5 (safety): bus writes require the explicit busWriteEnabled opt-in.
+  if (!DeviceStatus::config().bus.write_enabled) {
+    publishResponse("write", "eBUS writes disabled (read-only mode)");
+    logger.warn("MQTT write rejected: read-only mode (see busWriteEnabled)");
+    return;
+  }
+
   ebus::detail::JsonReader reader(payload);
   if (reader.next() != ebus::detail::JsonReader::Token::object_start) return;
 
@@ -787,6 +794,17 @@ void Mqtt::handleWrite(std::string_view payload) {
 }
 
 void Mqtt::handleDirectWrite(std::string_view key, std::string_view val_view) {
+  // Fact n°5 (safety): bus writes require the explicit busWriteEnabled opt-in.
+  if (!DeviceStatus::config().bus.write_enabled) {
+    char buf[128];
+    snprintf(buf, sizeof(buf),
+             "[MQTT] Write rejected for '%.*s': read-only mode "
+             "(see busWriteEnabled)",
+             (int)key.size(), key.data());
+    logger.warn(buf);
+    return;
+  }
+
   Command* command = command_manager.findCommand(key);
   if (command == nullptr) return;
 

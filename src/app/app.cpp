@@ -229,6 +229,15 @@ bool App::initServices() {
 
 #else
   logger.info("Running in normal eBUS mode");
+  // Fact n°5 (safety): read-only boot unless busWriteEnabled was explicitly
+  // set in NVS (via /api/v1/config + restart). Read-only also disables the
+  // write-capable TCP listeners (regular 3333, enhanced 3335); the read-only
+  // port 3334 stays available for ebusd capture.
+  if (config_.bus.write_enabled) {
+    logger.warn("eBUS writes ENABLED (busWriteEnabled=true)");
+  } else {
+    logger.info("eBUS read-only mode (enable busWriteEnabled to write)");
+  }
 
   // General
   ebus::RuntimeConfig runtime_config{};
@@ -250,9 +259,11 @@ bool App::initServices() {
   runtime_config.network.transmit_timeout_ms = 1000;
   runtime_config.network.outbound_buffer_size = 2048;
   runtime_config.network.enable_server = true;
-  runtime_config.network.port_regular = 3333;
+  // Fact n°5: 0 disables the write-capable listeners (see ebus-lib
+  // ClientManager::start); the read-only port 3334 is unaffected.
+  runtime_config.network.port_regular = config_.bus.write_enabled ? 3333 : 0;
   runtime_config.network.port_readonly = 3334;
-  runtime_config.network.port_enhanced = 3335;
+  runtime_config.network.port_enhanced = config_.bus.write_enabled ? 3335 : 0;
 
   // Device
   runtime_config.device.scan_on_startup = config_.bus.scan_on_startup;
