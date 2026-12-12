@@ -23,6 +23,7 @@ void AppConfig::reset() {
   bus.system_inquiry = false;
   bus.system_response = true;
   bus.scan_on_startup = false;
+  bus.write_enabled = false;
 }
 
 bool AppConfig::isValid() const {
@@ -89,6 +90,7 @@ bool AppConfig::isKnownFlatKey(std::string_view key) {
          key == "sntpServer" || key == "sntpTimezone" || key == "pwmValue" ||
          key == "ebusAddress" || key == "busWindow" || key == "systemInquiry" ||
          key == "systemResponse" || key == "scanOnStartup" ||
+         key == "busWriteEnabled" ||
          key == "mqttEnabled" || key == "mqttServer" || key == "mqttUser" ||
          key == "mqttPass" || key == "rootTopic" || key == "mqttPayload" ||
          key == "haEnabled" || key == "thingName" || key == "httpHeaders";
@@ -158,6 +160,8 @@ bool AppConfig::mergeFlatJson(
         bus.system_response = parseFlatBool(value);
       } else if (key == "scanOnStartup") {
         bus.scan_on_startup = parseFlatBool(value);
+      } else if (key == "busWriteEnabled") {
+        bus.write_enabled = parseFlatBool(value);
       } else if (key == "mqttEnabled") {
         mqtt.enabled = parseFlatBool(value);
       } else if (key == "mqttServer") {
@@ -233,6 +237,8 @@ void AppConfig::collectDrift(const AppConfig& live, const AppConfig& requested,
     keys.emplace_back("systemResponse");
   if (live.bus.scan_on_startup != requested.bus.scan_on_startup)
     keys.emplace_back("scanOnStartup");
+  if (live.bus.write_enabled != requested.bus.write_enabled)
+    keys.emplace_back("busWriteEnabled");
   if (live.mqtt.enabled != requested.mqtt.enabled)
     keys.emplace_back("mqttEnabled");
   if (driftStr(live.mqtt.server, requested.mqtt.server))

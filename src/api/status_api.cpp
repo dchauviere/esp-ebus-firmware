@@ -13,6 +13,7 @@
 
 #include "app/ebus_accessor.hpp"
 #include "app/mqtt.hpp"
+#include "config/app_config.hpp"
 #include "network/network_manager.hpp"
 #include "system/device_status.hpp"
 #include "system/logger.hpp"
@@ -82,6 +83,8 @@ esp_err_t StatusApi::handleHealth(httpd_req_t* req) {
     writer.writeField("wifi_reconnects",
                       NetworkManager::getReconnectCount());
     writer.writeField("mqtt_connected", DeviceStatus::mqtt().isConnected());
+    writer.writeField("bus_write_enabled",
+                      DeviceStatus::config().bus.write_enabled);
     writer.writeField("error_rate_pct", error_rate);
     writer.writeField("breaker_open", breaker_open);
     writer.writeField("messages", total_messages);

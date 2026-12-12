@@ -41,6 +41,10 @@ struct AppConfig {
     bool system_inquiry = false;
     bool system_response = true;
     bool scan_on_startup = false;
+    // Fact n°5 (safety): the device boots read-only. Bus writes (MQTT set/
+    // request write, cron rules, write-capable TCP listeners on 3333/3335)
+    // are enabled only when this explicit opt-in is set in NVS.
+    bool write_enabled = false;
   } bus;
 
   struct Mqtt {

@@ -73,6 +73,8 @@ bool AppConfigLoader::load(AppConfig& config) {
   config.bus.system_inquiry = config_manager_.readBool("systemInquiry");
   config.bus.system_response = config_manager_.readBool("systemResponse");
   config.bus.scan_on_startup = config_manager_.readBool("scanOnStartup");
+  // Fact n°5: read-only unless explicitly enabled in NVS (missing key = disabled).
+  config.bus.write_enabled = config_manager_.readBool("busWriteEnabled");
 
   // MQTT
   config.mqtt.enabled = config_manager_.readBool("mqttEnabled");
@@ -142,6 +144,8 @@ bool AppConfigLoader::save(const AppConfig& config) {
       "systemResponse", config.bus.system_response ? "true" : "false");
   ok &= config_manager_.writeString(
       "scanOnStartup", config.bus.scan_on_startup ? "true" : "false");
+  ok &= config_manager_.writeString(
+      "busWriteEnabled", config.bus.write_enabled ? "true" : "false");
 
   // MQTT
   ok &= config_manager_.writeString("mqttEnabled",
