@@ -17,7 +17,7 @@ include/app/data_profile_gen.hpp
 include/app/ha_profile_gen.hpp
 include/app/build_info_gen.hpp
 
-# User profiles
-profiles/data_profiles_user.json
+# User profiles (data_profiles_user.json is versioned: the saunier-duval
+# config depends on its float32_celsius / int16_w profiles)
 profiles/ha_profiles_user.json
 
