@@ -4,6 +4,10 @@
 #include <esp_rom_sys.h>
 #include <freertos/task.h>
 
+#if defined(EBUS_UART_INVERT) && defined(UART_TX)
+#include <driver/gpio.h>
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -21,6 +25,18 @@
 ConfigManager config_manager;
 
 extern "C" void app_main(void) {
+#if defined(EBUS_UART_INVERT) && defined(UART_TX)
+  // Boot fail-safe, software equivalent of the c6-iso R14 pull-down: hold the
+  // TX pad low from the earliest point of the application until the UART
+  // driver inverts it. Without it the pad floats during boot/OTA/crash
+  // windows and the BC817 stage keeps the bus dominant, which faults the
+  // heating system.
+  constexpr gpio_num_t tx_pad = static_cast<gpio_num_t>(UART_TX);
+  gpio_reset_pin(tx_pad);
+  gpio_set_direction(tx_pad, GPIO_MODE_INPUT);
+  gpio_pulldown_en(tx_pad);
+#endif
+
   debug_ser.begin(115200);
   debug_ser.setDebugOutput(true);
 
