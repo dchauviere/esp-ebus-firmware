@@ -640,7 +640,19 @@ void Mqtt::eventHandler(void* handler_args, esp_event_base_t base,
       logger.debug("[MQTT] Message deleted");
     } break;
     case MQTT_EVENT_ERROR: {
-      logger.error("[MQTT] Error occurred");
+      char err_buf[160];
+      if (event->error_handle != nullptr) {
+        snprintf(err_buf, sizeof(err_buf),
+                 "[MQTT] Error occurred: type=%d return_code=%d esp_err=%s "
+                 "sock_errno=%d",
+                 event->error_handle->error_type,
+                 event->error_handle->connect_return_code,
+                 esp_err_to_name(event->error_handle->esp_tls_last_esp_err),
+                 event->error_handle->esp_transport_sock_errno);
+      } else {
+        snprintf(err_buf, sizeof(err_buf), "[MQTT] Error occurred (no details)");
+      }
+      logger.error(err_buf);
     } break;
     default: {
       logger.warn("[MQTT] Unhandled event " + std::to_string(event_id));
