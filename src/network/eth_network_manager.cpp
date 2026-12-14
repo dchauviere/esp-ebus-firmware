@@ -143,6 +143,28 @@ void EthNetworkManager::begin(ConfigManager* config_manager) {
     return;
   }
 
+  // The WIZnet driver only attaches its INT handler (gpio_isr_handler_add)
+  // and relies on the app to install the GPIO ISR service first. Without it
+  // the handler silently fails to register: the link timer still reports
+  // link up, but RX interrupts never fire and incoming frames (DHCP
+  // replies, ...) are dropped. Same flags as the eBUS library
+  // (bus_esp.cpp, timing-critical RX input) so both share the service.
+  err = gpio_install_isr_service(ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL3);
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    logger.error("gpio_install_isr_service failed");
+    return;
+  }
+
+  // The W5500 has no EEPROM: without an explicit address its MAC stays
+  // all-zero and DHCP/ARP silently fail. Use the chip eFuse MAC (same one
+  // reported by macAddress() in the status API).
+  uint8_t efuse_mac[6];
+  if (esp_efuse_mac_get_default(efuse_mac) != ESP_OK ||
+      mac->set_addr(mac, efuse_mac) != ESP_OK) {
+    logger.error("Failed to set W5500 MAC address");
+    return;
+  }
+
   esp_eth_config_t eth_config = ETH_DEFAULT_CONFIG(mac, phy);
   esp_eth_handle_t eth_handle = nullptr;
   if (esp_eth_driver_install(&eth_config, &eth_handle) != ESP_OK) {

@@ -5,4 +5,8 @@ dependencies:
   espressif/mqtt: "*"
   # W5500 SPI Ethernet driver (moved out of ESP-IDF in IDF 6.x); used by the
   # eBUS Adapter Shield v5 builds (SHIELD_V5), cf. src/network/eth_network_manager.cpp
-  espressif/w5500: "*"
+  # Local patched copy (see components/w5500/PATCH-ebus.md): upstream 2.0.1
+  # sets a Sn_MR filter bit that blocks ALL RX on real W5500 hardware.
+  espressif/w5500:
+    version: "*"
+    override_path: "../components/w5500"

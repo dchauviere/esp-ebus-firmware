@@ -1,6 +1,6 @@
 dependencies:
   espressif/mdns:
-    component_hash: 7c0fa01a1cd0e72a87ec1928c3b661c0a3a9034a6d3a69dcf4850db8c6f272db
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
     dependencies:
     - name: idf
       require: private
@@ -8,7 +8,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.10.1
+    version: 1.15.1
   espressif/mqtt:
     component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
     dependencies:
@@ -20,18 +20,15 @@ dependencies:
       type: service
     version: 1.1.0
   espressif/w5500:
-    component_hash: f76a95ce7a6029cf93aa39d47067588b24263852031f11c71e5d192ad915ec07
     dependencies:
     - name: espressif/wiznet_common
-      registry_url: https://components.espressif.com
-      require: private
+      require: public
       version: ^1.1.0
     - name: idf
-      require: private
       version: '>=6.0'
     source:
-      registry_url: https://components.espressif.com/
-      type: service
+      path: components/w5500
+      type: local
     version: 2.0.1
   espressif/wiznet_common:
     component_hash: c32814cb872f0dca09f0c97ab231f9264a65bacc13fab6baf65f71959269a73d
@@ -40,7 +37,7 @@ dependencies:
       require: private
       version: '>=5.3'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.1.0
   idf:
@@ -48,7 +45,7 @@ dependencies:
       type: idf
     version: 6.1.0
   joltwallet/littlefs:
-    component_hash: dcea25bcef2de023f089f5f01e8d8c46ad1b8ffef75861ad5ffb4098555839df
+    component_hash: 98b5f96bcfbbfad65630fc3c47374e1b0da438c85432f76c7f4676010247576b
     dependencies:
     - name: idf
       require: private
@@ -56,12 +53,14 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.20.4
+    version: 1.23.4
 direct_dependencies:
 - espressif/mdns
 - espressif/mqtt
 - espressif/w5500
+- espressif/wiznet_common
+- idf
 - joltwallet/littlefs
-manifest_hash: c300ffd2e9a6b62544020859932c2315ec874201dc44ef7ea647e9c8c55fa2c7
+manifest_hash: 5ebe82c4e84eb677c791007c19f1d80e9f105d7198735df1cb9a72abece47c58
 target: esp32c3
 version: 3.0.0
