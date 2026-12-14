@@ -308,8 +308,17 @@ void MqttHA::publishComponent(const Command* command, size_t field_idx,
   if (per_field) {
     const std::string_view field_topic_name =
         field_name_sv.empty() ? "value" : field_name_sv;
+    // Per-field state topics include the command name (matching the
+    // values/<command>/<field> publish topic) so that two commands sharing a
+    // field name never resolve to the same state topic.
+    char field_topic_buf[mqtt_ha_buffer_limits::max_lower_buf_length];
+    int flen = snprintf(field_topic_buf, sizeof(field_topic_buf), "%.*s/%.*s",
+                        (int)command->getName().size(),
+                        command->getName().data(),
+                        (int)field_topic_name.size(), field_topic_name.data());
+    if (flen <= 0 || (size_t)flen >= sizeof(field_topic_buf)) return;
     createStateTopic(state_topic_buf, sizeof(state_topic_buf), "values",
-                     field_topic_name);
+                     std::string_view(field_topic_buf, (size_t)flen));
   } else {
     createStateTopic(state_topic_buf, sizeof(state_topic_buf), "values",
                      command->getName());

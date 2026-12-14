@@ -906,13 +906,17 @@ void Mqtt::handleValueUpdate(std::string_view key) {
     return;
   }
 
-  // One topic per field: values/<field>
+  // One topic per field: values/<command>/<field> — the command name is part
+  // of the topic so that two commands sharing a field name (e.g. flowtemp in
+  // HMU/Status01 and HMU/StateCompressor) never overwrite each other.
   for (size_t i = 0; i < field_count; ++i) {
     const char* field_name = cmd->getFieldName(i);
     if (!field_name || !field_name[0]) field_name = "value";
 
     char topic_buf[128];
-    int n = snprintf(topic_buf, sizeof(topic_buf), "values/%s", field_name);
+    int n = snprintf(topic_buf, sizeof(topic_buf), "values/%.*s/%s",
+                     (int)cmd->getName().size(), cmd->getName().data(),
+                     field_name);
     if (n <= 0 || (size_t)n >= sizeof(topic_buf)) continue;
     lowerTopic(topic_buf, n);
 

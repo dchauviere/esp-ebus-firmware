@@ -137,15 +137,17 @@ TEST_CASE("MqttHA multi-field discovery follows the payload mode",
                             R"("value_template":"{{value_json.temp02}}")"));
   }
 
-  SECTION("json single value: topic per field") {
+  SECTION("json single value: topic per field, namespaced by command") {
     ha.setPayloadMode(MqttPayloadMode::json_singlevalue);
     ha.publishComponent(cmd, 0, false);
     ha.publishComponent(cmd, 1, false);
     REQUIRE(recorder.messages.size() == 2);
-    REQUIRE(payloadContains(recorder.messages[0],
-                            R"("state_topic":"ebus/820b80/values/temp01")"));
-    REQUIRE(payloadContains(recorder.messages[1],
-                            R"("state_topic":"ebus/820b80/values/temp02")"));
+    REQUIRE(payloadContains(
+        recorder.messages[0],
+        R"("state_topic":"ebus/820b80/values/temp01/temp01")"));
+    REQUIRE(payloadContains(
+        recorder.messages[1],
+        R"("state_topic":"ebus/820b80/values/temp01/temp02")"));
     REQUIRE(payloadContains(recorder.messages[1],
                             R"("value_template":"{{value_json.value}}")"));
   }
@@ -154,8 +156,9 @@ TEST_CASE("MqttHA multi-field discovery follows the payload mode",
     ha.setPayloadMode(MqttPayloadMode::plain);
     ha.publishComponent(cmd, 1, false);
     REQUIRE(recorder.messages.size() == 1);
-    REQUIRE(payloadContains(recorder.messages[0],
-                            R"("state_topic":"ebus/820b80/values/temp02")"));
+    REQUIRE(payloadContains(
+        recorder.messages[0],
+        R"("state_topic":"ebus/820b80/values/temp01/temp02")"));
     REQUIRE(payloadContains(recorder.messages[0],
                             R"("value_template":"{{value}}")"));
   }
