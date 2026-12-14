@@ -1,0 +1,4 @@
+[
+  {"name": "float32_celsius", "datatype": "FLOAT32", "unit": "°C", "divider": 1, "digits": 1, "min": -50, "max": 180},
+  {"name": "int16_w", "datatype": "INT16", "unit": "W", "divider": 1, "digits": 0, "min": -30000, "max": 30000}
+]
