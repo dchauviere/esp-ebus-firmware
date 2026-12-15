@@ -416,6 +416,26 @@ std::string Command::appendCompanionValue(size_t i, int depth) const {
   return value;
 }
 
+bool Command::hasUnresolvedAppend() const {
+  for (size_t i = 0; i < fields_.size(); ++i) {
+    if (!hasFieldAppend(i)) continue;
+    const Command* c = command_manager.findCommand(
+        StringPool::instance().lookup(fields_[i].append_key_id));
+    if (!c) return true;
+    const std::string_view fname =
+        StringPool::instance().lookup(fields_[i].append_field_name_id);
+    if (fname.empty()) return true;
+    const size_t j = c->getFieldIndex(fname);
+    if (j == 0 && c->getFieldName(0) != fname) return true;
+    const DataProfile* p = c->getFieldProfile(j);
+    if (!p || std::strncmp(p->datatype, "CHAR", 4) != 0) return true;
+    // Réponse compagnon jamais reçue (getFieldPlain rend "null") : append
+    // non résoluble — un compagnon réellement vide décode en "" et passe.
+    if (c->getFieldPlain(j) == "null") return true;
+  }
+  return false;
+}
+
 void Command::getValueJson(ebus::detail::JsonWriter& writer) const {
   if (fields_.empty()) {
     writer.writeRaw("null");

@@ -124,6 +124,13 @@ class Command {
   // bornée contre les cycles d'append). Retourne "" si non résoluble.
   std::string appendCompanionValue(size_t i, int depth) const;
 
+  // True si au moins un champ de la commande porte un append dont le
+  // compagnon n'a aucune donnée exploitable (commande absente de la table,
+  // champ introuvable, non-CHARn ou réponse jamais reçue). Utilisé par la
+  // publication MQTT pour ne pas écraser la dernière valeur complète par
+  // une chaîne tronquée pendant un timeout du compagnon.
+  bool hasUnresolvedAppend() const;
+
   void getValueJson(ebus::detail::JsonWriter& writer) const;
 
   ebus::Sequence getVectorFromJson(std::string_view json) const;

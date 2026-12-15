@@ -734,3 +734,47 @@ TEST_CASE("Command append with empty or missing companion", "[Command]") {
   REQUIRE(out2.find("\"value\":\"RAD\"") != std::string::npos);
   command_manager.wipeCommands();
 }
+
+TEST_CASE("Command hasUnresolvedAppend flags a companion without data",
+          "[Command]") {
+  command_manager.wipeCommands();
+  std::string json27 = R"({"key":"27","name":"Mipro/Zone1/Name",)"
+                       R"("read_cmd":"15b52406020003001700","master":false,)"
+                       R"("fields":[{"name":"name","profile":"char5",)"
+                       R"("position":5,"ha_profile":"sensor_text",)"
+                       R"("append":"28:name2"}]})";
+  std::string json28 = R"({"key":"28","name":"Mipro/Zone1/Name2",)"
+                       R"("read_cmd":"15b52406020003001800","master":false,)"
+                       R"("fields":[{"name":"name2","profile":"char5",)"
+                       R"("position":5}]})";
+
+  // Compagnon absent de la table : non résolu.
+  JsonReader reader27a(json27);
+  Command cmd27a = Command::fromJson(reader27a);
+  REQUIRE(cmd27a.hasUnresolvedAppend() == true);
+
+  // Compagnon présent mais jamais reçu (donnée vide) : non résolu.
+  JsonReader reader27b(json27);
+  JsonReader reader28a(json28);
+  Command cmd27b = Command::fromJson(reader27b);
+  Command cmd28a = Command::fromJson(reader28a);
+  REQUIRE(command_manager.insertCommand(cmd28a));
+  REQUIRE(command_manager.insertCommand(cmd27b));
+  Command* stored27 = command_manager.findCommand("27");
+  Command* stored28 = command_manager.findCommand("28");
+  REQUIRE(stored27->hasUnresolvedAppend() == true);
+
+  // Compagnon avec une chaîne vide légitime (préfixe + NUL) : résolu (le
+  // libellé tronqué est la vraie valeur). 4 octets = réponse jamais reçue.
+  ebus::Sequence data28_empty{0x03, 0x03, 0x18, 0x00, 0x00};
+  stored28->setData(ebus::ByteView(data28_empty));
+  REQUIRE(stored27->hasUnresolvedAppend() == false);
+
+  // Compagnon avec données : résolu.
+  ebus::Sequence data28;
+  for (uint8_t b : {0x03, 0x03, 0x18, 0x00, 0x4e, 0x44, 0x00})
+    data28.push_back(b);
+  stored28->setData(ebus::ByteView(data28));
+  REQUIRE(stored27->hasUnresolvedAppend() == false);
+  command_manager.wipeCommands();
+}

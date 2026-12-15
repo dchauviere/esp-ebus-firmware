@@ -866,6 +866,10 @@ void Mqtt::handleValueUpdate(std::string_view key) {
   Command* cmd = command_manager.findCommand(key);
   if (!cmd) return;
 
+  // Append : si le compagnon n'a aucune donnée (timeout, jamais pollé), ne
+  // pas publier la chaîne tronquée — HA conserve sa dernière valeur complète.
+  if (cmd->hasUnresolvedAppend()) return;
+
   std::optional<ebus::DataValue> decoded;
   if (cmd->getFieldCount() > 0) {
     size_t field_pos = cmd->getFieldPosition(0) - 1;
