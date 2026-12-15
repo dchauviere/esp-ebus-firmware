@@ -3,11 +3,13 @@
 #include "app/command.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <ebus/detail/json_writer.hpp>
 #include <ebus/utils.hpp>
 #include <limits>
@@ -266,11 +268,28 @@ void Command::writeFieldValue(ebus::detail::JsonWriter& writer,
   auto dt = getFieldDatatype(i);
   size_t field_len = ebus::sizeOfDataType(dt);
   size_t field_pos = getFieldPosition(i) - 1;
-  if (field_pos + field_len > data_.size()) {
+  if (field_pos >= data_.size()) {
     writer.writeRaw("null");
     return;
   }
+  if (field_pos + field_len > data_.size()) {
+    // Les chaînes CHARn sont terminées par NUL : l'esclave dimensionne la
+    // réponse au texte réel, plus court que la taille déclarée du champ
+    // (ex. "RAD\0" = 4 octets pour un champ CHAR5).
+    if (std::strncmp(profile->datatype, "CHAR", 4) != 0) {
+      writer.writeRaw("null");
+      return;
+    }
+    field_len = data_.size() - field_pos;
+  }
   auto field_data = ebus::range(data_, field_pos, field_len);
+  std::array<uint8_t, 16> padded{};
+  if (field_len < ebus::sizeOfDataType(dt)) {
+    // Compléter par des NUL jusqu'à la taille déclarée : renderEbusString
+    // s'arrête au premier 0x00, le padding est donc ignoré.
+    std::memcpy(padded.data(), field_data.data(), field_len);
+    field_data = ebus::ByteView(padded.data(), ebus::sizeOfDataType(dt));
+  }
   auto decoded =
       ebus::decode(dt, field_data, ebus::Endian::little, !isFieldRaw(i));
   if (!decoded || ebus::isNull(*decoded)) {
@@ -502,16 +521,32 @@ size_t Command::writeLogMessage(char* buf, size_t len) const {
 
     size_t field_pos = getFieldPosition(i) - 1;
     size_t field_len = ebus::sizeOfDataType(getFieldDatatype(i));
+    const DataProfile* field_profile = getFieldProfile(i);
+    if (field_profile && field_pos < data_.size() &&
+        field_pos + field_len > data_.size() &&
+        std::strncmp(field_profile->datatype, "CHAR", 4) == 0) {
+      field_len = data_.size() - field_pos;
+    }
     auto field_data = (field_pos + field_len <= data_.size())
                           ? ebus::range(data_, field_pos, field_len)
                           : ebus::ByteView{};
+    auto hex_data = field_data;
+    std::array<uint8_t, 16> padded{};
+    if (!field_data.empty() &&
+        field_data.size() < ebus::sizeOfDataType(getFieldDatatype(i))) {
+      // CHARn : compléter par des NUL jusqu'à la taille déclarée, comme dans
+      // writeFieldValue — renderEbusString s'arrête au premier 0x00.
+      std::memcpy(padded.data(), field_data.data(), field_data.size());
+      field_data =
+          ebus::ByteView(padded.data(), ebus::sizeOfDataType(getFieldDatatype(i)));
+    }
 
     auto decoded = ebus::decode(getFieldDatatype(i), field_data,
                                 ebus::Endian::little, !isFieldRaw(i));
 
     append_str(fname);
     append_str(": ");
-    append_hex(field_data);
+    append_hex(hex_data);
 
     if (decoded && !ebus::isNull(*decoded)) {
       append_str(" -> ");

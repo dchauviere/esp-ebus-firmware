@@ -1,6 +1,6 @@
 # Saunier Duval — pompe à chaleur (groupe Vaillant, fabricant 0xB5)
 
-`pac.json` décrit les 26 commandes de **lecture** de l'installation PAC décrite dans
+`pac.json` décrit les 30 commandes de **lecture** de l'installation PAC décrite dans
 `docs/configuration-installation-pac.md` (dépôt racine). Le fichier suit le format
 compact une-commande-par-ligne des autres dossiers de `config/`.
 
@@ -35,6 +35,7 @@ topologie complète dans `docs/observations-bus-pac-2025-12-10.md` (§2).
 | `24` | `HMU/SourceTempOutput` | live monitor `B5 1A 04 · 05 FF 32 27` | `data2c_celsius` | 60 s |
 | `25` | `HMU/CompressorHours` | live monitor `B5 1A 04 · 05 FF 34 00` | `uint16_hour` | 300 s |
 | `26` | `HMU/CompressorStarts` | live monitor `B5 1A 04 · 05 FF 34 01` | `uint16` | 300 s |
+| `27`–`30` | `Mipro/Zone{1,2}/Name{1,2}` | `B5 24 06 02 00 03 0Z 1P 00` | `char5` | 300 s |
 
 `Z` vaut 0 pour la zone 1 (radiateurs, sous-sol) et 1 pour la zone 2 (plafonds
 chauffants, rez-de-chaussée, circuit mixé MC2 du VR_70).
@@ -65,6 +66,37 @@ validant contre les vecteurs `test_data.cpp` d'ebusd.
 Ces commandes sont mises à jour **passivement** : le miPro diffuse ses
 `B5 24 06 …` en broadcast (QQ=ff) toutes les ~2 min ; aucune trame `B5 24`
 adressée (poll) n'existe sur ce bus.
+
+## Les noms de zones du miPro : `char5` (clés 27–30)
+
+Le libellé d'une zone, saisi au miPro, est stocké en deux registres de 5
+caractères ASCII : `Z*Name1` (registre `17 00`) et `Z*Name2` (registre
+`18 00`), définis dans `ebusd-configuration/src/vaillant/15.b7s.tsp`
+(`Z1Name1`/`Z1Name2` :1150/:1158, `Z2Name1`/`Z2Name2` :1322/:1330 ; type
+`zname` = `STR` 5 caractères, `_templates.tsp:501`). Le libellé complet est la
+concaténation `Name1 + Name2` (≤ 10 caractères) ; le profil `char5` décode en
+chaîne (0x00 termine la chaîne, `ebus-lib/src/ebus/models/data_types.cpp:899`
+`renderEbusString`) sans couper les espaces de padding.
+
+Ces commandes sont lues **activement** (poll toutes les 300 s) : contrairement
+aux registres d'état des zones, aucune diffusion passive des registres 16–18
+n'a été observée à ce jour. Découverte HA via le profil `sensor_text`
+(`profiles/ha_profiles_user.json`) : sensor sans `device_class` ni
+`state_class`, requis pour un état non numérique. Les registres `Z*Shortname`
+(`16 00`, 6 caractères, « Kurzbezeichnung ») existent aussi dans le `.tsp` mais
+ne sont pas exposés.
+
+Particularité de décodage (validée sur le bus le 2025-12-15) : le miPro répond
+par une chaîne ASCII **terminée par NUL et dimensionnée au texte réel**, plus
+courte que les 5 octets déclarés — capture `ff15b52406020003001700 /
+080303170052414400`, soit « RAD\0 » sur 4 octets. Le décodage à taille fixe de
+`ebus::decode` rejetait cette trame ; `Command::writeFieldValue`
+(`src/app/command.cpp`) complète désormais par des NUL les données plus courtes
+que la taille déclarée pour les champs `CHARn` uniquement (les champs numériques
+tronqués restent `null`). Test de régression : `command_tests.cpp`
+(« decodes short NUL-terminated CHARn data »). Côté Home Assistant, le paquet
+`homeassistant/pac_saunier_duval.yaml` expose le libellé complet de chaque zone
+par concaténation des deux parties (`PAC zone {1,2} libellé`).
 
 ## La famille live monitor (clés 19–26)
 
@@ -163,8 +195,8 @@ curl -f -X POST -H 'Content-Type: application/json' \
   "http://192.168.x.x/api/v1/app/commands/upload"
 ```
 
-Le fichier utilise 26 des 64 commandes, au maximum 4 champs par commande, et ses
-clés, noms et noms de champs occupent environ 815 des 2048 octets du pool de
+Le fichier utilise 30 des 64 commandes, au maximum 4 champs par commande, et ses
+clés, noms et noms de champs occupent environ 930 des 2048 octets du pool de
 chaînes. L'upload fusionne par clé : il ne supprime pas les commandes
 précédemment chargées qui ne sont pas dans ce fichier.
 

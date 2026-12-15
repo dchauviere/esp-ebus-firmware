@@ -267,6 +267,59 @@ TEST_CASE("Command writeValuePayload formats single and multi fields flat",
   }
 }
 
+TEST_CASE("Command writeValuePayload decodes short NUL-terminated CHARn data",
+          "[Command]") {
+  // Le miPro répond aux registres de libellé de zone par une chaîne ASCII
+  // terminée par NUL, dimensionnée au texte réel ("RAD\0" = 4 octets) : le
+  // champ CHAR5 doit décoder malgré une donnée plus courte que 5 octets.
+  std::string json = R"({"key":"27","name":"Mipro/Zone1/Name1",)"
+                     R"("read_cmd":"15b52406020003001700","master":false,)"
+                     R"("fields":[{"name":"name1","profile":"char5",)"
+                     R"("position":5,"ha_profile":"sensor_text"}]})";
+  JsonReader reader(json);
+  Command cmd = Command::fromJson(reader);
+
+  ebus::Sequence data;
+  // Réponse esclave capturée le 2026-12-15 (après NN) : 03 03 17 00 52 41 44 00
+  for (uint8_t b : {0x03, 0x03, 0x17, 0x00, 0x52, 0x41, 0x44, 0x00})
+    data.push_back(b);
+  cmd.setData(ebus::ByteView(data));
+
+  std::string out;
+  ebus::detail::JsonWriter writer([&out](std::string_view s) { out += s; });
+  {
+    auto scope = writer.objectScope();
+    cmd.writeValuePayload(writer);
+  }
+
+  REQUIRE(out.find("\"value\":\"RAD\"") != std::string::npos);
+}
+
+TEST_CASE("Command writeValuePayload keeps short numeric fields null",
+          "[Command]") {
+  std::string json = R"({"key":"12","name":"Mipro/Zone1/RoomTempDesired",)"
+                     R"("read_cmd":"15b52406020003001400","master":false,)"
+                     R"("fields":[{"name":"desired",)"
+                     R"("profile":"float32_celsius","position":5,)"
+                     R"("ha_profile":"number_temperature"}]})";
+  JsonReader reader(json);
+  Command cmd = Command::fromJson(reader);
+
+  ebus::Sequence data;
+  for (uint8_t b : {0x03, 0x03, 0x14, 0x00, 0x00, 0x00})  // float32 tronqué
+    data.push_back(b);
+  cmd.setData(ebus::ByteView(data));
+
+  std::string out;
+  ebus::detail::JsonWriter writer([&out](std::string_view s) { out += s; });
+  {
+    auto scope = writer.objectScope();
+    cmd.writeValuePayload(writer);
+  }
+
+  REQUIRE(out.find("\"value\":null") != std::string::npos);
+}
+
 TEST_CASE("Command getFieldPlain returns the unquoted value", "[Command]") {
   std::string json = R"({"key":"09","name":"Temp","read_cmd":"08b50903290100",)"
                      R"("master":false,"fields":[{"name":"t",)"
