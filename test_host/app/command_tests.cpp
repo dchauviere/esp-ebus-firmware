@@ -599,3 +599,138 @@ TEST_CASE("Tabular write types reject boolean and unknown values",
                 .empty());
   }
 }
+
+TEST_CASE("Command parseAppendRef and accessors", "[Command]") {
+  std::string json = R"({"key":"27","name":"Mipro/Zone1/Name",)"
+                     R"("read_cmd":"15b52406020003001700","master":false,)"
+                     R"("fields":[{"name":"name","profile":"char5",)"
+                     R"("position":5,"ha_profile":"sensor_text",)"
+                     R"("append":"28:name2"}]})";
+  JsonReader reader(json);
+  Command cmd = Command::fromJson(reader);
+
+  REQUIRE(cmd.hasFieldAppend(0) == true);
+  REQUIRE(cmd.getFieldAppendKey(0) == "28");
+  REQUIRE(cmd.getFieldAppendField(0) == "name2");
+
+  // Référence invalide : le flag reste à zéro (champ sans append).
+  std::string bad = R"({"key":"27","name":"Bad",)"
+                    R"("read_cmd":"15b52406020003001700","master":false,)"
+                    R"("fields":[{"name":"name","profile":"char5",)"
+                    R"("position":5,"append":":name2"}]})";
+  JsonReader reader_bad(bad);
+  Command bad_cmd = Command::fromJson(reader_bad);
+  REQUIRE(bad_cmd.hasFieldAppend(0) == false);
+
+  // evaluate rejette les références mal formées.
+  std::string eval = R"({"key":"27","name":"Bad","read_cmd":"15b52406020003001700",)"
+                     R"("interval":60,"master":false,)"
+                     R"("fields":[{"name":"name","profile":"char5",)"
+                     R"("position":5,"append":"28-"}]})";
+  JsonReader reader_eval(eval);
+  std::string_view error = Command::evaluate(reader_eval);
+  REQUIRE_FALSE(error.empty());
+  REQUIRE(error.find("append") != std::string_view::npos);
+}
+
+TEST_CASE("Command append concatenates the companion field", "[Command]") {
+  command_manager.wipeCommands();
+  std::string json27 = R"({"key":"27","name":"Mipro/Zone1/Name",)"
+                       R"("read_cmd":"15b52406020003001700","master":false,)"
+                       R"("fields":[{"name":"name","profile":"char5",)"
+                       R"("position":5,"ha_profile":"sensor_text",)"
+                       R"("append":"28:name2"}]})";
+  std::string json28 = R"({"key":"28","name":"Mipro/Zone1/Name2",)"
+                       R"("read_cmd":"15b52406020003001800","master":false,)"
+                       R"("fields":[{"name":"name2","profile":"char5",)"
+                       R"("position":5}]})";
+  JsonReader reader27(json27);
+  Command cmd27 = Command::fromJson(reader27);
+  JsonReader reader28(json28);
+  Command cmd28 = Command::fromJson(reader28);
+  REQUIRE(command_manager.insertCommand(cmd28));
+  REQUIRE(command_manager.insertCommand(cmd27));
+
+  ebus::Sequence data27;
+  // "RAD\0" — réponse esclave réelle (après NN) : 03 03 17 00 52 41 44 00
+  for (uint8_t b : {0x03, 0x03, 0x17, 0x00, 0x52, 0x41, 0x44, 0x00})
+    data27.push_back(b);
+  ebus::Sequence data28;
+  // "ND\0" — capture réelle : 03 03 18 00 4e 44 00
+  for (uint8_t b : {0x03, 0x03, 0x18, 0x00, 0x4e, 0x44, 0x00})
+    data28.push_back(b);
+
+  Command* stored27 = command_manager.findCommand("27");
+  Command* stored28 = command_manager.findCommand("28");
+  REQUIRE(stored27 != nullptr);
+  REQUIRE(stored28 != nullptr);
+  stored27->setData(ebus::ByteView(data27));
+  stored28->setData(ebus::ByteView(data28));
+
+  std::string out;
+  ebus::detail::JsonWriter writer([&out](std::string_view s) { out += s; });
+  {
+    auto scope = writer.objectScope();
+    stored27->writeValuePayload(writer);
+  }
+  REQUIRE(out.find("\"value\":\"RADND\"") != std::string::npos);
+  command_manager.wipeCommands();
+}
+
+TEST_CASE("Command append with empty or missing companion", "[Command]") {
+  command_manager.wipeCommands();
+  std::string json27 = R"({"key":"27","name":"Mipro/Zone1/Name",)"
+                       R"("read_cmd":"15b52406020003001700","master":false,)"
+                       R"("fields":[{"name":"name","profile":"char5",)"
+                       R"("position":5,"ha_profile":"sensor_text",)"
+                       R"("append":"28:name2"}]})";
+  std::string json28 = R"({"key":"28","name":"Mipro/Zone1/Name2",)"
+                       R"("read_cmd":"15b52406020003001800","master":false,)"
+                       R"("fields":[{"name":"name2","profile":"char5",)"
+                       R"("position":5}]})";
+  JsonReader reader27(json27);
+  Command cmd27 = Command::fromJson(reader27);
+  JsonReader reader28(json28);
+  Command cmd28 = Command::fromJson(reader28);
+  REQUIRE(command_manager.insertCommand(cmd28));
+  REQUIRE(command_manager.insertCommand(cmd27));
+
+  Command* stored27 = command_manager.findCommand("27");
+  Command* stored28 = command_manager.findCommand("28");
+  REQUIRE(stored27 != nullptr);
+  REQUIRE(stored28 != nullptr);
+
+  // Compagnon présent mais vide : préfixe seul (réponse courte du bus).
+  ebus::Sequence data27;
+  for (uint8_t b : {0x03, 0x03, 0x17, 0x00, 0x52, 0x41, 0x44, 0x00})
+    data27.push_back(b);
+  ebus::Sequence data28_empty{0x03, 0x03, 0x18, 0x00};
+  stored27->setData(ebus::ByteView(data27));
+  stored28->setData(ebus::ByteView(data28_empty));
+
+  std::string out;
+  ebus::detail::JsonWriter writer([&out](std::string_view s) { out += s; });
+  {
+    auto scope = writer.objectScope();
+    stored27->writeValuePayload(writer);
+  }
+  REQUIRE(out.find("\"value\":\"RAD\"") != std::string::npos);
+
+  // Compagnon absent de la table : la valeur seule est publiée.
+  command_manager.wipeCommands();
+  JsonReader reader27b(json27);
+  Command cmd27b = Command::fromJson(reader27b);
+  REQUIRE(command_manager.insertCommand(cmd27b));
+  Command* stored27b = command_manager.findCommand("27");
+  REQUIRE(stored27b != nullptr);
+  stored27b->setData(ebus::ByteView(data27));
+
+  std::string out2;
+  ebus::detail::JsonWriter writer2([&out2](std::string_view s) { out2 += s; });
+  {
+    auto scope = writer2.objectScope();
+    stored27b->writeValuePayload(writer2);
+  }
+  REQUIRE(out2.find("\"value\":\"RAD\"") != std::string::npos);
+  command_manager.wipeCommands();
+}

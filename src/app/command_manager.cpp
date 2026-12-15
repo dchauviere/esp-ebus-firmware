@@ -297,6 +297,12 @@ int64_t CommandManager::saveCommands() const {
             writer.writeField("raw", true);
           }
           writer.writeField("ha_profile", c.getFieldHAProfileName(i));
+          if (c.hasFieldAppend(i)) {
+            std::string ref(c.getFieldAppendKey(i));
+            ref += ':';
+            ref += c.getFieldAppendField(i);
+            writer.writeField("append", ref);
+          }
           float min_ov = getFieldMinOverride(c.getKeyId(), i);
           float max_ov = getFieldMaxOverride(c.getKeyId(), i);
           if (!std::isnan(min_ov)) {
@@ -399,6 +405,12 @@ void CommandManager::fetchCommands(
         writer.writeField("position",
                           static_cast<uint32_t>(c->getFieldPosition(j)));
         writer.writeField("ha_profile", c->getFieldHAProfileName(j));
+        if (c->hasFieldAppend(j)) {
+          std::string ref(c->getFieldAppendKey(j));
+          ref += ':';
+          ref += c->getFieldAppendField(j);
+          writer.writeField("append", ref);
+        }
         if (c->isFieldRaw(j)) {
           writer.writeField("raw", true);
         }

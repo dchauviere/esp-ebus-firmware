@@ -41,6 +41,22 @@ uint8_t weishauptChecksum(ebus::ByteView payload) {
   }
   return checksum;
 }
+
+// Analyse une référence d'append "clé:champ" (ex. "28:name2") : la clé est
+// la sous-chaîne avant le premier ':', le nom de champ après ; les deux
+// doivent être non vides (pas de ':' en position 0 ni finale).
+bool parseAppendRef(std::string_view ref, uint8_t* key_id,
+                    uint8_t* field_name_id) {
+  const size_t sep = ref.find(':');
+  if (sep == std::string_view::npos || sep == 0 || sep + 1 == ref.size())
+    return false;
+  const uint8_t k = StringPool::instance().intern(ref.substr(0, sep));
+  const uint8_t f = StringPool::instance().intern(ref.substr(sep + 1));
+  if (k == 0 || f == 0) return false;
+  *key_id = k;
+  *field_name_id = f;
+  return true;
+}
 }  // namespace
 
 const char* Command::getWriteEncodingName() const {
@@ -250,6 +266,21 @@ bool Command::isFieldRaw(size_t i) const {
   return fields_[i].raw;
 }
 
+bool Command::hasFieldAppend(size_t i) const {
+  if (i >= fields_.size()) return false;
+  return fields_[i].append_key_id != 0;
+}
+
+std::string_view Command::getFieldAppendKey(size_t i) const {
+  if (i >= fields_.size()) return {};
+  return StringPool::instance().lookup(fields_[i].append_key_id);
+}
+
+std::string_view Command::getFieldAppendField(size_t i) const {
+  if (i >= fields_.size()) return {};
+  return StringPool::instance().lookup(fields_[i].append_field_name_id);
+}
+
 bool Command::matches(ebus::ByteView master_view) const {
   return ebus::matches(master_view, read_cmd_, 1);
 }
@@ -308,7 +339,9 @@ void Command::writeFieldValue(ebus::detail::JsonWriter& writer,
       if (std::string_view(buf).find("HEX") == 0) {
         writer.writeHexValue(field_data);
       } else {
-        writer.writeValue(ebus::asString(*decoded));
+        std::string combined(ebus::asString(*decoded));
+        if (hasFieldAppend(i)) combined += appendCompanionValue(i, 3);
+        writer.writeValue(combined);
       }
     }
   }
@@ -361,6 +394,26 @@ std::string Command::getFieldPlain(size_t i) const {
     out += json[k];
   }
   return out;
+}
+
+std::string Command::appendCompanionValue(size_t i, int depth) const {
+  if (i >= fields_.size() || depth <= 0) return "";
+  const Command* c = command_manager.findCommand(
+      StringPool::instance().lookup(fields_[i].append_key_id));
+  if (!c) return "";
+  const std::string_view fname =
+      StringPool::instance().lookup(fields_[i].append_field_name_id);
+  if (fname.empty()) return "";
+  const size_t j = c->getFieldIndex(fname);
+  if (j == 0 && c->getFieldName(0) != fname) return "";
+  const DataProfile* p = c->getFieldProfile(j);
+  if (!p || std::strncmp(p->datatype, "CHAR", 4) != 0) return "";
+  std::string value = c->getFieldPlain(j);
+  // Pas encore de réponse de la commande compagnon : getFieldPlain rend
+  // "null" — ne rien coller plutôt que publier "RADnull".
+  if (value == "null") return "";
+  if (c->hasFieldAppend(j)) value += c->appendCompanionValue(j, depth - 1);
+  return value;
 }
 
 void Command::getValueJson(ebus::detail::JsonWriter& writer) const {
@@ -638,6 +691,9 @@ Command Command::fromJson(ebus::detail::JsonReader& reader) {
                 else if (fkey == "ha_profile") {
                   const HAProfile* p = findHAProfile(fr.value());
                   field.ha_profile_idx = p ? getHaProfileIndex(p) : 0;
+                } else if (fkey == "append") {
+                  parseAppendRef(fr.value(), &field.append_key_id,
+                                 &field.append_field_name_id);
                 } else if (fkey == "raw")
                   field.raw = fr.asBool();
                 else if (fkey == "min")
@@ -734,6 +790,9 @@ Command Command::fromTabular(ebus::detail::JsonReader& reader) {
               else if (fkey == "ha_profile") {
                 const HAProfile* p = findHAProfile(fr.value());
                 field.ha_profile_idx = p ? getHaProfileIndex(p) : 0;
+              } else if (fkey == "append") {
+                parseAppendRef(fr.value(), &field.append_key_id,
+                               &field.append_field_name_id);
               } else if (fkey == "raw")
                 field.raw = fr.asBool();
               else if (fkey == "min")
@@ -774,6 +833,9 @@ Command Command::fromTabular(ebus::detail::JsonReader& reader) {
                   else if (fkey == "ha_profile") {
                     const HAProfile* p = findHAProfile(fr_inner.value());
                     field.ha_profile_idx = p ? getHaProfileIndex(p) : 0;
+                  } else if (fkey == "append") {
+                    parseAppendRef(fr_inner.value(), &field.append_key_id,
+                                   &field.append_field_name_id);
                   } else if (fkey == "raw")
                     field.raw = fr_inner.asBool();
                   else if (fkey == "min")
@@ -949,6 +1011,24 @@ std::string_view Command::evaluate(ebus::detail::JsonReader& reader,
                 snprintf(command_eval_error_buf, sizeof(command_eval_error_buf),
                          "Invalid type for field: ha_profile");
                 error = command_eval_error_buf;
+              }
+            } else if (fkey == "append") {
+              if (ftoken != ebus::detail::JsonReader::Token::string) {
+                snprintf(command_eval_error_buf, sizeof(command_eval_error_buf),
+                         "Invalid type for field: append");
+                error = command_eval_error_buf;
+              } else {
+                const size_t sep = fr.value().find(':');
+                if (sep == std::string_view::npos || sep == 0 ||
+                    sep + 1 == fr.value().size()) {
+                  snprintf(command_eval_error_buf,
+                           sizeof(command_eval_error_buf),
+                           "Invalid append reference (expected \"key:field\") "
+                           "in: %.*s",
+                           static_cast<int>(fr.value().length()),
+                           fr.value().data());
+                  error = command_eval_error_buf;
+                }
               }
             } else if (fkey == "raw") {
               if (ftoken != ebus::detail::JsonReader::Token::boolean) {

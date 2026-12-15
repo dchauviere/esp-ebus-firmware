@@ -34,6 +34,11 @@ struct FieldRef {
   // Raw presentation: skip sentinel-to-null mapping in decode, return the
   // raw numeric value instead. Opt-in per field (default false).
   bool raw = false;
+  // Concaténation déclarative : clé (1-based) d'une autre commande et nom de
+  // son champ (0 = aucun) dont la valeur texte est collée à la fin de ce
+  // champ au rendu (ex. "append": "28:name2" dans pac.json).
+  uint8_t append_key_id = 0;
+  uint8_t append_field_name_id = 0;
 };
 
 using FieldVector = ebus::StaticVector<FieldRef, max_fields>;
@@ -100,6 +105,11 @@ class Command {
   // Raw presentation flag for field i (out of range reads false).
   bool isFieldRaw(size_t i) const;
 
+  // Option "append" (concaténation déclarative) du champ i.
+  bool hasFieldAppend(size_t i) const;
+  std::string_view getFieldAppendKey(size_t i) const;
+  std::string_view getFieldAppendField(size_t i) const;
+
   bool matches(ebus::ByteView master_view) const;
 
   void writeFieldValue(ebus::detail::JsonWriter& writer, size_t i) const;
@@ -109,6 +119,10 @@ class Command {
   void writeValuePayload(ebus::detail::JsonWriter& writer) const;
   // Raw (unquoted, unescaped) text of field i; "null" when undecodable.
   std::string getFieldPlain(size_t i) const;
+
+  // Résout la valeur texte du compagnon d'append du champ i (profondeur
+  // bornée contre les cycles d'append). Retourne "" si non résoluble.
+  std::string appendCompanionValue(size_t i, int depth) const;
 
   void getValueJson(ebus::detail::JsonWriter& writer) const;
 
