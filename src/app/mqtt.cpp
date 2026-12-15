@@ -762,7 +762,12 @@ void Mqtt::handleWrite(std::string_view payload) {
         publishResponse("write", "Invalid write command format");
         return;
       }
-      getEbusController().enqueue(ebus::priority::send, full_write);
+      if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+          getEbusController().isConfigured()) {
+        logger.warn("[MQTT] Write dropped: scheduler queue full");
+        publishResponse("write", "Scheduler queue full, retry later");
+        return;
+      }
       publishStream("response", 0, false,
                     [command, key_view](const ebus::JsonChunkVisitor& v) {
                       ebus::detail::JsonWriter writer(v);
@@ -848,7 +853,11 @@ void Mqtt::handleDirectWrite(std::string_view key, std::string_view val_view) {
       logger.warn("Invalid write command format");
       return;
     }
-    getEbusController().enqueue(ebus::priority::send, full_write);
+    if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+        getEbusController().isConfigured()) {
+      logger.warn("[MQTT] Write dropped: scheduler queue full");
+      return;
+    }
     command->setLast(0);
     char buf[128];
     snprintf(buf, sizeof(buf), "[MQTT] Scheduled write for '%.*s'",

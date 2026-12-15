@@ -20,7 +20,11 @@ bool App::applyFlatConfigJson(std::string_view body, std::string& error) {
 
 // No live snapshot on host: drift tests compare AppConfig structs
 // directly (see app_config_tests), the handler is ESP-only.
-const AppConfig& DeviceStatus::config() {
+// Mutable hook so host suites can toggle flags (e.g. bus.write_enabled
+// to exercise the fact n°5 write gates).
+AppConfig& hostMutableConfig() {
   static AppConfig defaults;
   return defaults;
 }
+
+const AppConfig& DeviceStatus::config() { return hostMutableConfig(); }

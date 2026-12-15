@@ -7,8 +7,11 @@
 #include "api/values_api.hpp"
 #include "app/command.hpp"
 #include "app/command_manager.hpp"
+#include "config/app_config.hpp"
 #undef private
 #undef protected
+
+AppConfig& hostMutableConfig();
 
 namespace {
 
@@ -50,6 +53,7 @@ TEST_CASE("ValuesApi serves the values page", "[values_api]") {
 TEST_CASE("ValuesApi reads and writes by key", "[values_api]") {
   insertTestCommand();
   REQUIRE(command_manager.findCommand("01") != nullptr);
+  hostMutableConfig().bus.write_enabled = true;
 
   ValuesApi api(command_manager);
 
@@ -87,6 +91,7 @@ TEST_CASE("ValuesApi reads and writes by key", "[values_api]") {
 
 TEST_CASE("ValuesApi rejects unknown keys", "[values_api]") {
   command_manager.wipeCommands();
+  hostMutableConfig().bus.write_enabled = true;
   ValuesApi api(command_manager);
 
   httpd_req_t read_req{};
@@ -110,6 +115,7 @@ TEST_CASE("ValuesApi rejects unknown keys", "[values_api]") {
 
 TEST_CASE("ValuesApi rejects malformed and invalid writes", "[values_api]") {
   insertTestCommand();
+  hostMutableConfig().bus.write_enabled = true;
   ValuesApi api(command_manager);
 
   httpd_req_t malformed_req{};
@@ -129,6 +135,23 @@ TEST_CASE("ValuesApi rejects malformed and invalid writes", "[values_api]") {
   REQUIRE(invalid_value_req.final_body.find(R"("id":"write")") !=
           std::string::npos);
   REQUIRE(invalid_value_req.final_body.find("Invalid value for key '01'") !=
+          std::string::npos);
+
+  command_manager.wipeCommands();
+}
+
+TEST_CASE("ValuesApi write is rejected in read-only mode", "[values_api]") {
+  insertTestCommand();
+  hostMutableConfig().bus.write_enabled = false;
+  ValuesApi api(command_manager);
+
+  httpd_req_t write_req{};
+  write_req.body = R"({"key":"01","value":12.5})";
+  write_req.content_len = static_cast<int>(write_req.body.size());
+  REQUIRE(ValuesApi::handleValuesWrite(&write_req) == ESP_OK);
+  REQUIRE(write_req.status == "403 Forbidden");
+  REQUIRE(write_req.final_body.find(R"("id":"write")") != std::string::npos);
+  REQUIRE(write_req.final_body.find("eBUS writes disabled (read-only mode)") !=
           std::string::npos);
 
   command_manager.wipeCommands();

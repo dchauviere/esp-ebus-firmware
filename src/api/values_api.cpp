@@ -9,8 +9,10 @@
 
 #include "app/command_manager.hpp"
 #include "app/ebus_accessor.hpp"
+#include "config/app_config.hpp"
 #include "network/http.hpp"
 #include "network/http_utils.hpp"
+#include "system/device_status.hpp"
 
 namespace {
 
@@ -52,6 +54,14 @@ esp_err_t ValuesApi::handleValues(httpd_req_t* req) {
 }
 
 esp_err_t ValuesApi::handleValuesWrite(httpd_req_t* req) {
+  // Fact n°5 (safety): bus writes require the explicit busWriteEnabled opt-in
+  // (same gate as the MQTT write path, see Mqtt::handleDirectWrite).
+  if (!DeviceStatus::config().bus.write_enabled) {
+    HttpUtils::sendErrorResponse(req, "403 Forbidden", "write",
+                                 "eBUS writes disabled (read-only mode)");
+    return ESP_OK;
+  }
+
   HttpUtils::StreamingReader sr(req);
   if (!sr.isValid() || !sr.feedAll()) {
     HttpUtils::sendErrorResponse(req, "400 Bad Request", "write",
@@ -87,7 +97,13 @@ esp_err_t ValuesApi::handleValuesWrite(httpd_req_t* req) {
                                    "Invalid write command format");
       return ESP_OK;
     }
-    getEbusController().enqueue(ebus::priority::send, full_write);
+    if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+        getEbusController().isConfigured()) {
+      // Scheduler queue full (poll bursts): the write was NOT scheduled.
+      HttpUtils::sendErrorResponse(req, "503 Service Unavailable", "write",
+                                   "Scheduler queue full, retry later");
+      return ESP_OK;
+    }
     command->setLast(0);
     HttpUtils::sendSuccessResponse(req, "write");
   } else {

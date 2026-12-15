@@ -542,7 +542,11 @@ void Cron::tick() {
         logger.warn("Cron skipped: invalid write command format");
         continue;
       }
-      getEbusController().enqueue(ebus::priority::send, full_write);
+      if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+          getEbusController().isConfigured()) {
+        logger.warn("Cron write dropped: scheduler queue full");
+        continue;
+      }
 
       char info_buf[160];
       snprintf(info_buf, sizeof(info_buf), "Cron write triggered: %s -> %s",
