@@ -289,8 +289,15 @@ bool App::initServices() {
 
   // CRITICAL: Ensure configuration is applied or we will crash
   if (!getEbusController().configure(getEbusConfig())) {
-    logger.error("eBUS: Global Configuration failed! Simulation may crash.");
-    return false;
+    // Config NVS invalide (ex. adresse maître non conforme isMaster()) :
+    // repli sur l'adresse par défaut 0xff pour ne pas bricker le device
+    // en boot-loop. L'utilisateur restaure la config via /api/v1/app/config.
+    logger.warn("eBUS: invalid NVS config, fallback master address 0xff");
+    getEbusConfig().runtime.address = 0xff;
+    if (!getEbusController().configure(getEbusConfig())) {
+      logger.error("eBUS: Global Configuration failed! Simulation may crash.");
+      return false;
+    }
   }
 
   // The protocol callback fires synchronously on the bus thread (and again
