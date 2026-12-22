@@ -15,6 +15,7 @@ class SystemApi {
   static esp_err_t handleSystem(httpd_req_t* req);
   static esp_err_t handleHeap(httpd_req_t* req);
   static esp_err_t handleTasks(httpd_req_t* req);
+  static esp_err_t handleServiceStatus(httpd_req_t* req);
 };
 
 #endif

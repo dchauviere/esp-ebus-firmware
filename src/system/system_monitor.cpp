@@ -194,12 +194,16 @@ void SystemMonitor::tapBusByte(uint64_t boot_us, uint8_t byte) {
   portENTER_CRITICAL(&tap_mux);
   const size_t next = (tap_head + 1) % tap_capacity;
   if (next == tap_tail) {
+    // Ring plein : glisser en ecrasant le plus ancien au lieu de dropper
+    // le nouvel octet a vie. Avant ce correctif tap_tail n'etait jamais
+    // avance : des que le ring etait plein (~6 s de bus), tous les octets
+    // suivants etaient drops et /api/v1/app/tap restait fige au boot.
+    tap_tail = (tap_tail + 1) % tap_capacity;
     tap_drops.fetch_add(1, std::memory_order_relaxed);
-  } else {
-    tap_ring[tap_head].boot_us = boot_us;
-    tap_ring[tap_head].byte = byte;
-    tap_head = next;
   }
+  tap_ring[tap_head].boot_us = boot_us;
+  tap_ring[tap_head].byte = byte;
+  tap_head = next;
   portEXIT_CRITICAL(&tap_mux);
 #else
   (void)boot_us;

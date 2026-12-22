@@ -41,6 +41,7 @@ bool SystemApi::registerHandlers(httpd_handle_t server) {
   registerUri("/api/v1/system", HTTP_GET, handleSystem);
   registerUri("/api/v1/system/heap", HTTP_GET, handleHeap);
   registerUri("/api/v1/system/tasks", HTTP_GET, handleTasks);
+  registerUri("/api/v1/system/service-status", HTTP_GET, handleServiceStatus);
 
   return true;
 }
@@ -258,6 +259,17 @@ esp_err_t SystemApi::handleTasks(httpd_req_t* req) {
       }
     }
   }
+  return response.finish();
+}
+
+esp_err_t SystemApi::handleServiceStatus(httpd_req_t* req) {
+  HttpUtils::ChunkedResponse response(req);
+  httpd_resp_set_type(req, "application/json;charset=utf-8");
+  HttpUtils::applyCustomHeaders(req);
+  // Diagnostic: full ebus-lib service status, including the scheduler
+  // queue (size/capacity/peak) - see Controller::fetchStatus.
+  getEbusController().fetchStatus(
+      [&response](std::string_view chunk) { response.write(chunk); });
   return response.finish();
 }
 
