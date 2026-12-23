@@ -98,8 +98,9 @@ les entités découvertes (select `Mipro Zone2 OpMode`, number
 3. **Tenue de la consigne externe** sur `Z1/Z2ActualRoomTempDesired` : tranché
    pour le mode réduit (= `night`) — le planning du miPro n'y commute pas et
    n'écrase pas la consigne écrite (confirmation utilisateur 2026-12-14) ;
-   reste à vérifier si un jour on pilote en `day`/`auto` (règle 3 / plan §5.1
-   de la STRAT).
+   **écriture validée sur le bus le 2026-12-23** (clés 12/13, aller-retour
+   21,5/22,0 tenu en relecture) ; reste à vérifier si un jour on pilote en
+   `day`/`auto` (règle 3 / plan §5.1 de la STRAT).
 4. **Latence consigne → départ** par zone (pour caler les throttles ; plafond
    chauffant = très grosse inertie, throttle 5 min largement suffisant a priori).
 
@@ -135,9 +136,15 @@ obsolète, a été supprimé le 2026-12-14.)
   `Mipro/Zone{1,2}/RoomTemp`, `Mipro/Hc1ActualFlowTempDesired` (loi d'eau
   demandée par le miPro à la HMU), `Mipro/Zone{1,2}/DayTemp` (consigne
   jour/confort, ext 0x07) et `Mipro/Zone{1,2}/NightTemp` (consigne
-  nuit/réduit, ext 0x09) — write_cmd préparés pour ces quatre dernières ; la
-  clé 33 (`Zone1/NightTemp`) est validée sur le bus (aller-retour 22,0 → 21,5 →
-  22,0 le 2026-12-23), les trois autres restent à valider.
+  nuit/réduit, ext 0x09) — write_cmd préparés pour ces quatre dernières ;
+  **validées sur le bus le 2026-12-23** : clés 12/13 (`RoomTempDesired`
+  z1/z2, aller-retour 22,0 → 21,5 → 22,0 avec relectures), clé 33
+  (`NightTemp` z1) et clé 34 (`NightTemp` z2, restauration 5 → 22 °C).
+  **Comportement miPro en mode réduit** : écrire `RoomTempDesired` met aussi
+  à jour `NightTemp` de la zone (le « desired » effectif en nuit *est* le
+  setpoint nuit) — une écriture de consigne suffit donc, mais vérifier les
+  deux registres après un test. Restent à valider : clés 31/32 (`DayTemp`
+  z1/z2), inutiles en mode réduit.
 
 Notes techniques vérifiées dans les sources :
 - réponses `B5 24` : les 4 premiers octets esclave répètent le préfixe de

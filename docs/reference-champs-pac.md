@@ -58,6 +58,15 @@ z2 est en `off` via la télécommande, le miPro règle lui-même sa consigne à
 multiples saturent le stockage et font perdre les `write_cmd` au rechargement
 (reboot nécessaire pour le vider).
 
+**Validation des écritures de consignes du 2026-12-23 (après-midi)** : clés
+12/13 (`RoomTempDesired` z1/z2) et 34 (`NightTemp` z2) validées sur le bus —
+aller-retour 22,0 → 21,5 → 22,0, trames `ff15b5240a0201030{0,1}{14,09}00`
++ float32 LE, réponse `00 03`, relectures tenues. **En mode réduit, écrire
+`RoomTempDesired` met aussi à jour `NightTemp` de la zone** (le desired
+effectif en nuit *est* le setpoint nuit) : une seule écriture de consigne
+suffit, mais vérifier les deux registres après un test. Clés 31/32
+(`DayTemp`) non validées.
+
 **Capture octet par octet du 2026-12-22** (tap corrigé, commit `818c81e`) :
 la transaction d'écriture NightTemp z1 se déroule **parfaitement** —
 `ff 15 b5 24 0a 02 01 03 00 09 00 00 00 b0 41 e5` (commande+CRC),
