@@ -82,12 +82,17 @@ les entités découvertes (select `Mipro Zone2 OpMode`, number
 
 ## 4. Sondes et équipements Zigbee
 
-- Vannes thermostatiques Zigbee (zone RAD) : bureau, salle de bain, chambre —
-  consigne par pièce pilotée dans HA, position de vanne exposée (utilisée pour
-  la demande de la zone). Entity_id exacts : à consigner ici lors du câblage du paquet.
-- Sondes de température Zigbee : une par pièce (3 en sous-sol, 4 au
-  rez-de-chaussée). Entity_id exacts : à consigner ici.
-- À venir : une vanne Zigbee par pièce du rez-de-chaussée (zone PLAFOND).
+- **Vannes thermostatiques Zigbee (zone RAD)** : bureau, salle de bain, chambre —
+  TRV-ZBT v2, régulation locale avec sonde externe configurée (option 1).
+  Entity_id : `climate.radiateur_bureau`, `climate.radiateur_salle_de_bain_bas`,
+  `climate.radiateur_mae`.
+- **Sondes de température Zigbee** :
+  - Zone 1 (sous-sol) : `sensor.sonde_bureau_temperature`,
+    `sensor.sonde_salle_de_bain_bas_temperature`, `sensor.sonde_chambre_mae_temperature`.
+  - Zone 2 (RDC) : `sensor.sonde_salon_temperature`,
+    `sensor.sonde_salle_de_bain_temperature`, `sensor.sonde_cuisine_temperature`,
+    `sensor.sonde_couloir_temperature`.
+- **À venir** : une vanne Zigbee par pièce du rez-de-chaussée (zone PLAFOND).
 
 ## 5. Validations et travail restant (état 2026-12-23)
 
@@ -98,26 +103,64 @@ les entités découvertes (select `Mipro Zone2 OpMode`, number
   aller-retour 22,0 → 21,5 → 22,0 tenu en relecture sur les deux zones.
 - En mode réduit, écrire `RoomTempDesired` met aussi à jour `NightTemp`.
 
+### Validé sur le bus le 2026-12-23 (suite)
+- **Z2 → MC2 (validation 3)** : écrire `RoomTempDesired` z2 (clé 13) à 21,5 °C
+  fait suivre `vr_70.Mc2Operation/flowtempdesired` (38 → 36 °C en ~30 s).
+  Restauration 22,0 °C confirmée. **Hypothèse §2 confirmée** : la zone PLAFOND
+  pilote bien le circuit mixé MC2 du VR_70.
+
+### Validé sur le bus le 2026-12-23 (suite 2)
+- **Pilotage en `auto` (validation 1)** : z1 passée en `auto` (clé 08, valeur 1),
+  consigne écrite à 20,0 °C (clé 12) — **stable ~5 min**, le planning du miPro
+  n'a pas écrasé l'écriture externe. Restauration 22,0 °C / mode `night` confirmée.
+  Conclusion partielle : en mode `auto`, une consigne externe tient au moins
+  ~5 min. Le planning pourrait intervenir à des horaires fixes — à observer
+  sur une journée complète.
+
+### Validé sur le bus le 2026-12-23 (suite 3 — validation 4 complète)
+- **Z1OpMode=off → arrêt circuit RAD (validation 4, VALIDÉ de bout en bout)** :
+  écrire `off` (clé 08, valeur 0) à 17:59 :
+  - `VR70/SetActorState` r1/r3 passe à `off` en ~30 s
+  - `HMU/Status01/pumpstate` passe à `off` (pompe PAC arrêtée)
+  - Températures départ/retour en baisse (45,5 → 40,5 °C en ~10 min)
+  - **Circulation physique arrêtée** (confirmé par l'utilisateur sur place,
+    avec un délai de quelques minutes — inertie hydraulique + réaction miPro/PAC)
+  - Restauration `night` (3) : relais r1/r3 revenue à `on`, `OpMode` à `night`.
+    La pompe HMU reste `off` après restauration — elle redémarre à la prochaine
+    demande de chauffe (comportement normal de post-circulation).
+  Conclusion : **`Z1OpMode=off` arrête bien le circuit RAD** (relais VR_70 +
+  pompe HMU). Le mécanisme « toutes vannes fermées → arrêt circuit » est
+  validé fonctionnellement. Le délai d'arrêt (~5-10 min) doit être pris en
+  compte dans l'hysteresis HA (10-15 min prévu, cohérent).
+
+### Validé sur le bus le 2026-12-23 (suite 4 — validation 5)
+- **Latence écriture → relecture (validation 5)** : écriture `NightTemp` z2
+  (clé 34) 21,5 → 20,0 °C, relecture polling 2 s : **changement confirmé en
+  2,2 s**. Latence aller-retour écriture → bus → miPro → firmware → API :
+  **~2 s** (résolution du polling). Pour la chaîne complète consigne →
+  `Mc2Operation` (émission passive du miPro), compter ~6-30 s supplémentaires
+  (cycle de diffusion du miPro). **Throttle HA de 5 min est largement
+  suffisant** — la latence bus n'est pas un facteur limitant.
+
 ### Reste à valider sur le bus
-1. **Pilotage en `auto`** : le planning du miPro écrase-t-il la consigne
-   externe ? (STRAT règle 3) — seul le mode réduit est validé. Le mode `day`
-   n'existe pas sur le miPro R (menu : Off/Auto/Réduit = 0/1/3).
+1. ~~Pilotage en `auto`~~ **validé partiellement le 2026-12-23** (voir ci-dessus).
+   À confirmer sur une journée complète (planning horaire).
 2. **Tenue longue des `OpMode`** : observer si le planning réécrit `off`/`auto`
    au-delà de ~10 min et après redémarrage de l'adaptateur.
-3. **Z2 → MC2** : changer la consigne z2 et vérifier que `vr_70.Mc2Operation`
-   suit (tranche l'hypothèse du §2, zone PLAFOND = circuit mixé MC2).
-4. **Effet de `Z1OpMode=off` sur le circulateur RAD** : le relais VWZIO
-   `SetActorState` r1/r3 passe-t-il à off ? (validation de bout en bout de
-   l'arrêt circuit « toutes vannes fermées »).
-5. **Latence consigne → départ** par zone (cale le throttle HA).
+3. ~~Z2 → MC2~~ **validé le 2026-12-23**.
+4. ~~Identifier le véritable acteur du circulateur RAD~~ **résolu le 2026-12-23** :
+   `Z1OpMode=off` arrête les relais VR_70 r1/r3 **et** la pompe HMU
+   (`pumpstate`). Le circuit RAD est bien piloté via le miPro.
+5. ~~Latence consigne → départ~~ **validé le 2026-12-23** : ~2 s écriture →
+   relecture, ~6-30 s jusqu'à `Mc2Operation`. Throttle HA 5 min suffisant.
 
-### Côté Home Assistant (à implémenter)
-6. Paquet `homeassistant/pac_saunier_duval.yaml` : select « source de
-   pilotage » par zone, agrégation max des vannes ouvertes, arrêt circuit
-   avec hystérésis 10–15 min, garde-fou sonde < 8–10 °C, détection de
-   contre-ordre (STRAT règle 5), repli (règle 7). Actuel : zone 1 seule,
-   sans logique vannes.
-7. Consigner les entity_id des sondes et vannes Zigbee (§4).
+### Côté Home Assistant (état 2026-12-23)
+6. ~~Paquet `homeassistant/pac_saunier_duval.yaml`~~ **implémenté le 2026-12-23** :
+   select « source de pilotage » par zone, agrégation max des consignes des
+   vannes ouvertes z1, arrêt circuit avec hystérésis 12 min, garde-fou sonde
+   < 8 °C, détection de contre-ordre (STRAT règle 5), repli (règle 7).
+   Zone 2 : consigne HA manuelle (pas de vannes pour l'instant).
+7. ~~Consigner les entity_id des sondes et vannes Zigbee~~ **fait** (§4).
 8. Zone 2 : étendre la logique après pose des vannes RDC (actuellement
    pilotage manuel uniquement).
 
