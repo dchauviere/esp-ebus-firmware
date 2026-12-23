@@ -183,12 +183,16 @@ Autres limites :
   exige l'activation préalable via `B5 03 02 00 03` (une écriture) et les valeurs
   y sont doublons des clés 19–22.
 
-## Lecture seule — limites
+## Écritures — limites
 
-- Toutes les commandes ont `write_cmd` vide : le firmware v1 n'écrit rien sur le
-  bus. Les écritures de consigne suivront la stratégie « voie B » (écriture à
-  l'adresse 0x15, le miPro restant le seul émetteur de SetMode), cf.
-  `docs/strategie-pilotage-ha-conflits.md`.
+- Huit commandes ont un `write_cmd` (clés 08/09 OpMode, 12/13
+  RoomTempDesired, 31-34 DayTemp/NightTemp) ; les écritures sont conditionnées
+  à `busWriteEnabled` (défaut `false`, lecture seule) et suivent la stratégie
+  « voie B » (le miPro reste le seul émetteur de SetMode), cf.
+  `docs/strategie-pilotage-ha-conflits.md`. **Adresses d'écriture** (validé au
+  bus le 2026-12-23) : OpMode (SB `07`) vers l'adresse esclave **0xEC** — les
+  écritures vers 0x15 sont acquittées mais non appliquées ; consignes float32
+  (SB `0a`) vers 0x15 (NightTemp z1 validé).
 - Les commandes `Mipro/*` (clés 08–16) : les valeurs sont observées depuis le
   2025-12-14 via les broadcasts `B5 24 06` du miPro (cf. section float32
   ci-dessus) ; températures en float32 LE confirmées (21,8/21,9/22,0 °C).
