@@ -189,10 +189,12 @@ Autres limites :
   RoomTempDesired, 31-34 DayTemp/NightTemp) ; les écritures sont conditionnées
   à `busWriteEnabled` (défaut `false`, lecture seule) et suivent la stratégie
   « voie B » (le miPro reste le seul émetteur de SetMode), cf.
-  `docs/strategie-pilotage-ha-conflits.md`. **Adresses d'écriture** (validé au
-  bus le 2026-12-23) : OpMode (SB `07`) vers l'adresse esclave **0xEC** — les
-  écritures vers 0x15 sont acquittées mais non appliquées ; consignes float32
-  (SB `0a`) vers 0x15 (NightTemp z1 validé).
+  `docs/strategie-pilotage-ha-conflits.md`. **Adresses d'écriture par zone**
+  (validé au bus le 2026-12-23) : OpMode zone 1 (clé 08) vers l'adresse
+  esclave **0xEC**, OpMode zone 2 (clé 09) vers **0x15** — dans chaque cas
+  l'autre adresse est acquittée mais non appliquée. Limite zone 2 : `off`
+  (0) non pris en compte, `auto`/`night` OK via 0x15. Consignes float32
+  (SB `0a`, clés 12/13/31-34) vers 0x15 (NightTemp z1 validé).
 - Les commandes `Mipro/*` (clés 08–16) : les valeurs sont observées depuis le
   2025-12-14 via les broadcasts `B5 24 06` du miPro (cf. section float32
   ci-dessus) ; températures en float32 LE confirmées (21,8/21,9/22,0 °C).
