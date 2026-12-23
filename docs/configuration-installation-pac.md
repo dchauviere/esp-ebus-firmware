@@ -88,21 +88,42 @@ les entités découvertes (select `Mipro Zone2 OpMode`, number
   rez-de-chaussée). Entity_id exacts : à consigner ici.
 - À venir : une vanne Zigbee par pièce du rez-de-chaussée (zone PLAFOND).
 
-## 5. Points en attente de validation (captures dirigées)
+## 5. Validations et travail restant (état 2026-12-23)
 
-1. **Z2 → MC2** : changer la consigne zone 2 au miPro et vérifier que
-   `vr_70.Mc2Operation` suit (tranche l'hypothèse du §2, zone PLAFOND).
-2. **`Z1OpMode` écrit depuis l'extérieur** : le miPro l'accepte-t-il et combien de
-   temps le tient-il (son planning le réécrase-t-il, cf. règle 3 de la STRAT) ?
-   Le circulateur RAD (relais VWZIO, `SetActorState` r1/r3, OBS) tombe-t-il à l'off ?
-3. **Tenue de la consigne externe** sur `Z1/Z2ActualRoomTempDesired` : tranché
-   pour le mode réduit (= `night`) — le planning du miPro n'y commute pas et
-   n'écrase pas la consigne écrite (confirmation utilisateur 2026-12-14) ;
-   **écriture validée sur le bus le 2026-12-23** (clés 12/13, aller-retour
-   21,5/22,0 tenu en relecture) ; reste à vérifier si un jour on pilote en
-   `day`/`auto` (règle 3 / plan §5.1 de la STRAT).
-4. **Latence consigne → départ** par zone (pour caler les throttles ; plafond
-   chauffant = très grosse inertie, throttle 5 min largement suffisant a priori).
+### Validé sur le bus le 2026-12-23
+- Écritures `OpMode` z1/z2 (clés 08/09, UIN 16 bits : NN=08 + profil `uint16`,
+  commit `f6cc7f8`) : z2 `off` appliqué et tenu > 10 min, z1 no-op accepté.
+- Écritures de consignes (clés 12/13 `RoomTempDesired`, 33/34 `NightTemp`) :
+  aller-retour 22,0 → 21,5 → 22,0 tenu en relecture sur les deux zones.
+- En mode réduit, écrire `RoomTempDesired` met aussi à jour `NightTemp`.
+
+### Reste à valider sur le bus
+1. **Clés 31/32 `DayTemp`** : aller-retour comme 12/13. Nécessaires si
+   pilotage en mode `day`.
+2. **Pilotage en `day`/`auto`** : le planning du miPro écrase-t-il la consigne
+   externe ? (STRAT règle 3) — seul le mode réduit est validé.
+3. **Tenue longue des `OpMode`** : observer si le planning réécrit `off`/`auto`
+   au-delà de ~10 min et après redémarrage de l'adaptateur.
+4. **Z2 → MC2** : changer la consigne z2 et vérifier que `vr_70.Mc2Operation`
+   suit (tranche l'hypothèse du §2, zone PLAFOND = circuit mixé MC2).
+5. **Effet de `Z1OpMode=off` sur le circulateur RAD** : le relais VWZIO
+   `SetActorState` r1/r3 passe-t-il à off ? (validation de bout en bout de
+   l'arrêt circuit « toutes vannes fermées »).
+6. **Latence consigne → départ** par zone (cale le throttle HA).
+
+### Côté Home Assistant (à implémenter)
+7. Paquet `homeassistant/pac_saunier_duval.yaml` : select « source de
+   pilotage » par zone, agrégation max des vannes ouvertes, arrêt circuit
+   avec hystérésis 10–15 min, garde-fou sonde < 8–10 °C, détection de
+   contre-ordre (STRAT règle 5), repli (règle 7). Actuel : zone 1 seule,
+   sans logique vannes.
+8. Consigner les entity_id des sondes et vannes Zigbee (§4).
+9. Zone 2 : étendre la logique après pose des vannes RDC (actuellement
+   pilotage manuel uniquement).
+
+Rappels : ne jamais écrire `VR70/SetActorState`, `VR70/Mc2Operation` ni
+`HMU/SetMode` (émis par le miPro, conflit). Les écritures exigent
+`busWriteEnabled` (fact n°5).
 
 ## 6. Commandes de lecture pour le firmware
 

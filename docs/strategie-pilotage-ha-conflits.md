@@ -118,12 +118,15 @@ B7S00 / VRC 700 (0x10/0x15) et le « Remote » sa télécommande RF.
    lutte au niveau bus puisque les deux « candidats » passent par le même unique
    émetteur SetMode) ; en source `miPro`, c'est le comportement attendu, rien à
    faire.
-6. **Régulation multi-pièces** : la PAC n'a qu'un circuit HC1 (+ éventuellement
-   MC2 sur le VR_70, cf. OBS §3 `Mc2Operation`). Les sondes Zigbee par pièce ne
-   peuvent pas piloter des vannes individuelles : HA calcule **une consigne
-   agrégée** (pièce de référence, moyenne pondérée ou min/max selon la stratégie
-   choisie dans HA) → une écriture par circuit. Un pilotage réellement par pièce
-   exigerait des acteurs par pièce (hors périmètre bus PAC actuel).
+6. **Régulation multi-pièces** : le miPro gère **deux zones** (RAD + PLAFOND,
+   cf. `configuration-installation-pac.md` §2 — cette règle corrige l'ancienne
+   formulation « circuit HC1 unique »). La régulation pièce par pièce se fait
+   **par les vannes Zigbee** (locales, hors bus) ; HA agrège **par zone**
+   (RAD : max des consignes des vannes ouvertes ; PLAFOND : moyenne ou pièce de
+   référence) → une écriture de consigne par zone, plus `OpMode=off` pour
+   l'arrêt circuit quand toutes les vannes sont fermées. Un pilotage
+   réellement par pièce côté PAC exigerait des acteurs par pièce (hors
+   périmètre bus actuel).
 7. **Sécurité** (AGENTS.md n° 5) : firmware démarré en lecture seule ; `/set`
    ignorés tant que le mode écriture n'est pas activé explicitement ; aucun
    message `@auth("install"|"service")` exposé ; garde-fous HA (plafond de consigne,
@@ -154,19 +157,25 @@ Sondes Zigbee ─► template/filter HA ─► consigne cible ─► automation 
 
 ## 5. Plan de validation (captures dirigées, bus réel)
 
-1. Écrire `Z1ActualRoomTempDesired` (±1 °C) via ebusd (étape bridge) et observer :
-   le SetMode réémis par le miPro change-t-il ? la consigne relue tient-elle plus
-   d'un cycle lent ? → tranche la règle 3.
-2. Basculer `OpMode` en manuel puis rejouer l'essai 1.
-3. Manipuler la télécommande RF (Remote) pendant un grab horodaté : vérifier que
-   son effet n'apparaît bien que via les messages du miPro 0x10 (aucun nouveau
-   maître sur le bus), et mesurer le délai Remote → SetMode réémis.
-4. Mesurer la latence consigne → départ (pour caler le throttle HA).
+Fait le 2026-12-23 : écritures `OpMode` et consignes validées en mode réduit
+(détail dans `configuration-installation-pac.md` §5). Restent :
+
+1. Piloter en `day`/`auto` : le SetMode réémis par le miPro suit-il la consigne
+   externe ? la consigne relue tient-elle plus d'un cycle lent ? → tranche la
+   règle 3.
+2. Manipuler la télécommande RF (Remote) pendant un grab horodaté : vérifier
+   que son effet n'apparaît bien que via les messages du miPro 0x10 (aucun
+   nouveau maître sur le bus), et mesurer le délai Remote → SetMode réémis.
+   (Constaté : la Remote n'émet aucune trame eBUS, état interne miPro seul.)
+3. Mesurer la latence consigne → départ (pour caler le throttle HA).
+4. Vérifier l'effet de `Z1OpMode=off` sur le relais circulateur RAD (VWZIO
+   `SetActorState` r1/r3).
 
 ## 6. Questions ouvertes
 
 - Le planning interne du miPro écrase-t-il une consigne externe écrite hors de
-  ses plages ? (tranché pour le mode réduit/`night` : non, confirmation
-  utilisateur 2026-12-14 ; reste à vérifier en `day`/`auto`, plan §5.1)
+  ses plages ? (mode réduit/`night` : non — confirmation utilisateur
+  2026-12-14 et écriture validée sur le bus le 2026-12-23 ; reste à vérifier
+  en `day`/`auto`, plan §5.1)
 - Acceptabilité fonctionnelle du throttle HA (5 min / 0,5 °C) face à la réactivité
   souhaitée : à ajuster après la mesure §5.4.
