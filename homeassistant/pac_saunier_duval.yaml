@@ -1,0 +1,448 @@
+# Paquet Home Assistant — pilotage PAC Saunier Duval via sondes Zigbee
+#
+# Implémente esp-ebus-firmware/docs/strategie-pilotage-ha-conflits.md (§3 règles, §4 boucle)
+# et esp-ebus-firmware/docs/configuration-installation-pac.md (§3 stratégie par zone).
+#
+# Architecture (option 1 — vannes en mode local) :
+#  - Les vannes TRV-ZBT régulent localement avec leur sonde externe configurée.
+#  - HA lit la position et la consigne de chaque vanne pour agréger la demande de zone.
+#  - HA écrit la consigne de zone sur le miPro (clés 12/13) et l'arrêt circuit
+#    (clés 08/09 OpMode) quand toutes les vannes d'une zone sont fermées.
+#
+# Zones :
+#  - Zone 1 « RAD » (sous-sol) : 3 pièces avec vannes Zigbee. Arrêt circuit si
+#    toutes les vannes sont fermées (hysteresis 12 min), avec garde-fou sonde.
+#  - Zone 2 « PLAFOND » (RDC) : pas de vannes pour l'instant — pilotage manuel
+#    via les entités découvertes (select OpMode, number RoomTempDesired).
+#
+# Règles STRAT :
+#  - Règle 3 : en mode réduit/night, une consigne externe tient (validé bus 2026-12-23).
+#  - Règle 5 : détection de contre-ordre (Remote/planning miPro).
+#  - Règle 7 : repli de sécurité si sondes Zigbee indisponibles.
+#
+# Prérequis firmware : interface MQTT ebusd-compatible. Le firmware ESP32 publie
+# ses valeurs sur ebus<id>/values/<commande> et souscrit ebus<id>/set/<clé>.
+# Adapter les topics ci-dessous si le rootTopic du firmware diffère de « ebusd ».
+
+input_select:
+  pac_source_pilotage_z1:
+    name: "Source de pilotage — Zone 1 (RAD)"
+    options:
+      - miPro
+      - HA
+    icon: mdi:thermostat-auto
+  pac_source_pilotage_z2:
+    name: "Source de pilotage — Zone 2 (PLAFOND)"
+    options:
+      - miPro
+      - HA
+    icon: mdi:thermostat-auto
+
+input_number:
+  pac_consigne_ha_z1:
+    name: "Consigne d'ambiance HA — Zone 1"
+    min: 15.0
+    max: 25.0
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer
+  pac_consigne_ha_z2:
+    name: "Consigne d'ambiance HA — Zone 2"
+    min: 15.0
+    max: 25.0
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer
+
+input_text:
+  pac_derniere_ecriture_ha_z1:
+    name: "PAC z1 : dernière écriture HA"
+    max: 40
+  pac_derniere_ecriture_ha_z2:
+    name: "PAC z2 : dernière écriture HA"
+    max: 40
+  pac_mode_z1_memorise:
+    name: "PAC z1 : mode OpMode mémorisé"
+    max: 10
+  pac_tout_vanes_fermees_depuis:
+    name: "PAC z1 : toutes vannes fermées depuis"
+    max: 40
+
+template:
+  # ── Zone 1 (RAD) : vannes et sondes ──────────────────────────────────────
+  - binary_sensor:
+      # Toutes les vannes z1 sont fermées (aucune en chauffe)
+      - name: "PAC z1 toutes vannes fermées"
+        unique_id: pac_z1_tout_ferme
+        state: >
+          {% set vannes = [
+            states('climate.radiateur_bureau'),
+            states('climate.radiateur_salle_de_bain_bas'),
+            states('climate.radiateur_mae')
+          ] %}
+          {{ vannes | select('in', ['heat', 'auto']) | list | count == 0 }}
+
+  - sensor:
+      # Consigne max des vannes z1 ouvertes (attribut temperature du climate)
+      - name: "PAC z1 consigne max vannes ouvertes"
+        unique_id: pac_z1_consigne_max
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >
+          {% set consignes = [] %}
+          {% for v in ['radiateur_bureau', 'radiateur_salle_de_bain_bas', 'radiateur_mae'] %}
+            {% set hvac = states('climate.' ~ v) %}
+            {% if hvac in ['heat', 'auto'] %}
+              {% set t = state_attr('climate.' ~ v, 'temperature') %}
+              {% if t is not none %}{% set consignes = consignes + [t | float] %}{% endif %}
+            {% endif %}
+          {% endfor %}
+          {{ consignes | max if consignes | count > 0 else 'unavailable' }}
+
+      # Moyenne des sondes z1 (toutes pièces)
+      - name: "PAC z1 température moyenne sondes"
+        unique_id: pac_z1_temp_moyenne
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >
+          {% set rooms = [
+            states('sensor.sonde_bureau_temperature'),
+            states('sensor.sonde_salle_de_bain_bas_temperature'),
+            states('sensor.sonde_chambre_mae_temperature')
+          ] | map('float', none) | reject('none') | list %}
+          {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else 'unavailable' }}
+
+  # ── Zone 2 (PLAFOND) : sondes uniquement (pas de vannes) ─────────────────
+  - sensor:
+      - name: "PAC z2 température moyenne sondes"
+        unique_id: pac_z2_temp_moyenne
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >
+          {% set rooms = [
+            states('sensor.sonde_salon_temperature'),
+            states('sensor.sonde_salle_de_bain_temperature'),
+            states('sensor.sonde_cuisine_temperature'),
+            states('sensor.sonde_couloir_temperature')
+          ] | map('float', none) | reject('none') | list %}
+          {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else 'unavailable' }}
+
+  # ── Libellés des zones (lus du miPro via firmware) ───────────────────────
+  - sensor:
+      - name: "PAC zone 1 libellé"
+        unique_id: pac_zone1_libelle
+        state: "{{ states('sensor.mipro_zone1_name') }}"
+        availability: >-
+          {{ states('sensor.mipro_zone1_name') not in ['unknown', 'unavailable'] }}
+      - name: "PAC zone 2 libellé"
+        unique_id: pac_zone2_libelle
+        state: "{{ states('sensor.mipro_zone2_name') }}"
+        availability: >-
+          {{ states('sensor.mipro_zone2_name') not in ['unknown', 'unavailable'] }}
+
+mqtt:
+  sensor:
+    # ── Zone 1 ──
+    - name: "PAC z1 consigne effective"
+      state_topic: "ebusd/700/Z1ActualRoomTempDesired"
+      unit_of_measurement: "°C"
+      device_class: temperature
+    - name: "PAC z1 mode opératoire"
+      state_topic: "ebusd/700/OpMode"
+    # ── Zone 2 ──
+    - name: "PAC z2 consigne effective"
+      state_topic: "ebusd/700/Z2ActualRoomTempDesired"
+      unit_of_measurement: "°C"
+      device_class: temperature
+    # ── Commun ──
+    - name: "PAC SetMode miPro (passif)"
+      state_topic: "ebusd/hmu/SetMode"
+      value_template: "{{ value_json.hcmode.value if value_json is mapping else value }}"
+      json_attributes_topic: "ebusd/hmu/SetMode"
+    - name: "PAC départ"
+      state_topic: "ebusd/hmu/FlowTemp"
+      unit_of_measurement: "°C"
+      device_class: temperature
+    - name: "PAC départ demandé"
+      state_topic: "ebusd/hmu/TargetFlowTemp"
+      unit_of_measurement: "°C"
+      device_class: temperature
+    - name: "PAC état"
+      state_topic: "ebusd/hmu/State"
+      value_template: "{{ value_json.state.value if value_json is mapping else value }}"
+    - name: "PAC pompe"
+      state_topic: "ebusd/hmu/Status01"
+      value_template: "{{ value_json.pumpstate.text if value_json is mapping and value_json.pumpstate is mapping else value }}"
+
+automation:
+  # ══════════════════════════════════════════════════════════════════════════
+  # ZONE 1 (RAD) — Logique vannes
+  # ══════════════════════════════════════════════════════════════════════════
+
+  # Arrêt circuit z1 IMMÉDIAT si toutes les vannes sont fermées.
+  # Hysteresis à la REMONTÉE : on attend 5 min avant de restaurer si une
+  # vanne se rouvre (évite les oscillations). Pas de force à vide.
+  - alias: "PAC z1 : arrêt circuit immédiat si toutes vannes fermées"
+    id: pac_z1_arret_circuit
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        to: "on"
+      - platform: homeassistant
+        event: start
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z1
+        state: "HA"
+      - condition: state
+        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        state: "on"
+    action:
+      # Mémoriser le timestamp de l'arrêt
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.pac_tout_vanes_fermees_depuis
+        data:
+          value: "{{ now().isoformat() }}"
+      # Garder le mode actuel avant d'écrire off
+      - variables:
+          mode_actuel: "{{ states('sensor.pac_z1_mode_operatoire') }}"
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.pac_mode_z1_memorise
+        data:
+          value: "{{ mode_actuel }}"
+      # Écrire OpMode=off (valeur 0) sur le miPro IMMÉDIATEMENT
+      - service: mqtt.publish
+        data:
+          topic: ebusd/700/OpMode/set
+          payload: "0"
+          qos: 1
+      - service: logbook.log
+        data:
+          name: "PAC z1 arrêt circuit"
+          message: "Toutes vannes fermées → Z1OpMode=off écrit immédiatement."
+
+  # Restauration du circuit z1 si une vanne s'ouvre.
+  # Hysteresis à la REMONTÉE : attendre 5 min avant de restaurer
+  # (évite les oscillations si la vanne se rouvre spontanément).
+  - alias: "PAC z1 : restauration circuit si vanne ouverte"
+    id: pac_z1_restauration
+    mode: single
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        to: "off"
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z1
+        state: "HA"
+    action:
+      # Attendre 5 min (hysteresis à la remontée)
+      - delay: "00:05:00"
+      # Re-vérifier que la vanne est toujours ouverte
+      - condition: state
+        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        state: "off"
+      # Restaurer le mode mémorisé (ou night par défaut)
+      - variables:
+          mode_memo: "{{ states('input_text.pac_mode_z1_memorise') }}"
+          mode_a_ecrire: "{{ mode_memo if mode_memo in ['0', '1', '3'] else '3' }}"
+      - service: mqtt.publish
+        data:
+          topic: ebusd/700/OpMode/set
+          payload: "{{ mode_a_ecrire }}"
+          qos: 1
+      # Effacer le timestamp
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.pac_tout_vanes_fermees_depuis
+        data:
+          value: ""
+      - service: logbook.log
+        data:
+          name: "PAC z1 restauration circuit"
+          message: "Vanne rouverte → Z1OpMode={{ mode_a_ecrire }} restauré après 5 min."
+
+  # Écriture de la consigne z1 = max des consignes des vannes ouvertes
+  - alias: "PAC z1 : écriture consigne max vannes ouvertes"
+    id: pac_z1_ecriture_consigne
+    mode: single
+    trigger:
+      - platform: time_pattern
+        minutes: "/5"
+      - platform: state
+        entity_id: input_select.pac_source_pilotage_z1
+        to: "HA"
+      - platform: homeassistant
+        event: start
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z1
+        state: "HA"
+      - condition: state
+        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        state: "off"   # ne pas écrire si toutes vannes fermées (circuit arrêté)
+      - condition: numeric_state
+        entity_id: sensor.pac_z1_temperature_moyenne_sondes
+        above: 5       # garde-fou mesure absurde
+    action:
+      - variables:
+          consigne: "{{ states('sensor.pac_z1_consigne_max_vannes_ouvertes') | float(21.0) }}"
+          actuelle: "{{ states('sensor.pac_z1_consigne_effective') | float(none) }}"
+      # n'écrire que si l'écart justifie un ordre (throttle 0,5 °C)
+      - condition: template
+        value_template: >-
+          {{ actuelle is none or (actuelle - consigne) | abs > 0.5 }}
+      - service: mqtt.publish
+        data:
+          topic: ebusd/700/Z1ActualRoomTempDesired/set
+          payload: "{{ '%.1f' % consigne }}"
+          qos: 1
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.pac_derniere_ecriture_ha_z1
+        data:
+          value: "{{ now().isoformat() }}"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # ZONE 2 (PLAFOND) — Pas de vannes, consigne HA manuelle
+  # ══════════════════════════════════════════════════════════════════════════
+
+  # Écriture de la consigne z2 = consigne HA manuelle
+  - alias: "PAC z2 : écriture consigne"
+    id: pac_z2_ecriture_consigne
+    mode: single
+    trigger:
+      - platform: time_pattern
+        minutes: "/5"
+      - platform: state
+        entity_id: input_select.pac_source_pilotage_z2
+        to: "HA"
+      - platform: homeassistant
+        event: start
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z2
+        state: "HA"
+      - condition: numeric_state
+        entity_id: sensor.pac_z2_temperature_moyenne_sondes
+        above: 5
+    action:
+      - variables:
+          consigne: "{{ states('input_number.pac_consigne_ha_z2') | float(21.0) }}"
+          actuelle: "{{ states('sensor.pac_z2_consigne_effective') | float(none) }}"
+      - condition: template
+        value_template: >-
+          {{ actuelle is none or (actuelle - consigne) | abs > 0.5 }}
+      - service: mqtt.publish
+        data:
+          topic: ebusd/700/Z2ActualRoomTempDesired/set
+          payload: "{{ '%.1f' % consigne }}"
+          qos: 1
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.pac_derniere_ecriture_ha_z2
+        data:
+          value: "{{ now().isoformat() }}"
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # COMMUN AUX DEUX ZONES — Détection contre-ordre et repli
+  # ══════════════════════════════════════════════════════════════════════════
+
+  # Détection de contre-ordre z1 (règle 5)
+  - alias: "PAC z1 : détection contre-ordre"
+    id: pac_z1_contre_ordre
+    trigger:
+      - platform: state
+        entity_id: sensor.pac_z1_consigne_effective
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z1
+        state: "HA"
+      - condition: template
+        value_template: >-
+          {% set last = states('input_text.pac_derniere_ecriture_ha_z1') %}
+          {{ last not in ['unknown', 'unavailable', '']
+             and ((now() - strptime(last, '%Y-%m-%dT%H:%M:%S.%f%z')).total_seconds() | default(9999)) > 120 }}
+    action:
+      - service: logbook.log
+        data:
+          name: "PAC z1 contre-ordre"
+          message: "Consigne effective {{ trigger.to_state.state }} sans écriture HA récente."
+
+  # Détection de contre-ordre z2 (règle 5)
+  - alias: "PAC z2 : détection contre-ordre"
+    id: pac_z2_contre_ordre
+    trigger:
+      - platform: state
+        entity_id: sensor.pac_z2_consigne_effective
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z2
+        state: "HA"
+      - condition: template
+        value_template: >-
+          {% set last = states('input_text.pac_derniere_ecriture_ha_z2') %}
+          {{ last not in ['unknown', 'unavailable', '']
+             and ((now() - strptime(last, '%Y-%m-%dT%H:%M:%S.%f%z')).total_seconds() | default(9999)) > 120 }}
+    action:
+      - service: logbook.log
+        data:
+          name: "PAC z2 contre-ordre"
+          message: "Consigne effective {{ trigger.to_state.state }} sans écriture HA récente."
+
+  # Repli de sécurité z1 : sondes Zigbee perdues 30 min → source miPro (règle 7)
+  - alias: "PAC z1 : repli miPro si sondes indisponibles"
+    id: pac_z1_repli
+    trigger:
+      - platform: state
+        entity_id: sensor.pac_z1_temperature_moyenne_sondes
+        to: "unavailable"
+        for: "00:30:00"
+      - platform: state
+        entity_id: sensor.pac_z1_temperature_moyenne_sondes
+        to: "unknown"
+        for: "00:30:00"
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z1
+        state: "HA"
+    action:
+      - service: input_select.select_option
+        target:
+          entity_id: input_select.pac_source_pilotage_z1
+        data:
+          option: "miPro"
+      - service: notify.persistent_notification
+        data:
+          title: "PAC z1 : repli miPro"
+          message: "Sondes Zigbee indisponibles 30 min : source rendue au miPro."
+
+  # Repli de sécurité z2 : sondes Zigbee perdues 30 min → source miPro (règle 7)
+  - alias: "PAC z2 : repli miPro si sondes indisponibles"
+    id: pac_z2_repli
+    trigger:
+      - platform: state
+        entity_id: sensor.pac_z2_temperature_moyenne_sondes
+        to: "unavailable"
+        for: "00:30:00"
+      - platform: state
+        entity_id: sensor.pac_z2_temperature_moyenne_sondes
+        to: "unknown"
+        for: "00:30:00"
+    condition:
+      - condition: state
+        entity_id: input_select.pac_source_pilotage_z2
+        state: "HA"
+    action:
+      - service: input_select.select_option
+        target:
+          entity_id: input_select.pac_source_pilotage_z2
+        data:
+          option: "miPro"
+      - service: notify.persistent_notification
+        data:
+          title: "PAC z2 : repli miPro"
+          message: "Sondes Zigbee indisponibles 30 min : source rendue au miPro."
