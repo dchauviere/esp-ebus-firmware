@@ -20,7 +20,7 @@ topologie complète dans `docs/observations-bus-pac-2025-12-10.md` (§2).
 | `05` | `FMU/FanRpm` | `B5 12 06 0b`, esclave FMU | `uint16_rpm` | passive |
 | `06` | `VR70/SensorData` | `B5 23 01 03`, esclave VR_70 | `data2c_celsius` | passive |
 | `07` | `HMU/CurrentElectricPower` | registre `B5 09 03 29 18 0b` | `int16_w` | 60 s |
-| `08`–`09` | `Mipro/Zone{1,2}/OpMode` | `B5 24 06 02 00 03 0Z 06 00` | `uint8` | 60 s |
+| `08`–`09` | `Mipro/Zone{1,2}/OpMode` | `B5 24 06 02 00 03 0Z 06 00` | `uint16` (UIN 16 bits) | 60 s |
 | `10`–`11` | `Mipro/Zone{1,2}/ValveStatus` | `B5 24 06 02 00 03 0Z 12 00` | `uint8` | 60 s |
 | `12`–`13` | `Mipro/Zone{1,2}/RoomTempDesired` | `B5 24 06 02 00 03 0Z 14 00` | `float32_celsius` | 60 s |
 | `14`–`15` | `Mipro/Zone{1,2}/RoomTemp` | `B5 24 06 02 00 03 0Z 0f 00` | `float32_celsius` | 60 s |
@@ -191,10 +191,14 @@ Autres limites :
   « voie B » (le miPro reste le seul émetteur de SetMode), cf.
   `docs/strategie-pilotage-ha-conflits.md`. **Adresses d'écriture par zone**
   (validé au bus le 2026-12-23) : OpMode zone 1 (clé 08) vers l'adresse
-  esclave **0xEC**, OpMode zone 2 (clé 09) vers **0x15** — dans chaque cas
-  l'autre adresse est acquittée mais non appliquée. Limite zone 2 : `off`
-  (0) non pris en compte, `auto`/`night` OK via 0x15. Consignes float32
-  (SB `0a`, clés 12/13/31-34) vers 0x15 (NightTemp z1 validé).
+  esclave **0xEC**, OpMode zone 2 (clé 09) vers **0x15**. **Correction
+  2026-12-23 (commit `f6cc7f8`)** : `opmode` est UIN **16 bits** — les
+  `write_cmd` OpMode sont en NN=**08** (6 octets d'ID + 2 de valeur LE) avec
+  profil `uint16` ; la forme historique NN=07 / valeur 1 octet était mal
+  formée et refusée par le miPro (DD=`02 03`), ce qui faisait passer pour une
+  « limite off zone 2 ». Validé : z2 `OpMode=off` écrit via l'API, réponse
+  `00 03`, relecture `0000`, tenue > 4 min. Consignes float32
+  (NN `0a`, clés 12/13/31-34) vers 0x15 (NightTemp z1 validé).
 - Les commandes `Mipro/*` (clés 08–16) : les valeurs sont observées depuis le
   2025-12-14 via les broadcasts `B5 24 06` du miPro (cf. section float32
   ci-dessus) ; températures en float32 LE confirmées (21,8/21,9/22,0 °C).
