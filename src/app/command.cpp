@@ -113,6 +113,18 @@ const uint32_t& Command::getSessionId() const { return session_id_; }
 
 void Command::setSessionId(const uint32_t id) { session_id_ = id; }
 
+const uint32_t& Command::getWriteSessionId() const { return write_session_id_; }
+
+void Command::setWriteSessionId(uint32_t id) { write_session_id_ = id; }
+
+const uint32_t& Command::getReadSessionId() const { return read_session_id_; }
+
+void Command::setReadSessionId(uint32_t id) { read_session_id_ = id; }
+
+bool Command::isPending() const { return pending_; }
+
+void Command::setPending(bool pending) { pending_ = pending; }
+
 const uint16_t& Command::getPollId() const { return poll_id_; }
 
 void Command::setPollId(const uint16_t id) { poll_id_ = id; }
@@ -287,7 +299,7 @@ bool Command::matches(ebus::ByteView master_view) const {
 
 void Command::writeFieldValue(ebus::detail::JsonWriter& writer,
                               size_t i) const {
-  if (i >= fields_.size()) {
+  if (i >= fields_.size() || pending_) {
     writer.writeRaw("null");
     return;
   }
@@ -348,7 +360,7 @@ void Command::writeFieldValue(ebus::detail::JsonWriter& writer,
 }
 
 bool Command::writeFieldText(ebus::detail::JsonWriter& writer, size_t i) const {
-  if (i >= fields_.size()) return false;
+  if (i >= fields_.size() || pending_) return false;
   const HAProfile* hp = getFieldHAProfile(i);
   if (hp == nullptr || hp->key_value_count == 0) return false;
   auto dt = getFieldDatatype(i);

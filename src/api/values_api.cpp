@@ -97,14 +97,13 @@ esp_err_t ValuesApi::handleValuesWrite(httpd_req_t* req) {
                                    "Invalid write command format");
       return ESP_OK;
     }
-    if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+    if (instance_->command_manager_.enqueueWrite(*command, full_write) == 0 &&
         getEbusController().isConfigured()) {
       // Scheduler queue full (poll bursts): the write was NOT scheduled.
       HttpUtils::sendErrorResponse(req, "503 Service Unavailable", "write",
                                    "Scheduler queue full, retry later");
       return ESP_OK;
     }
-    command->setLast(0);
     HttpUtils::sendSuccessResponse(req, "write");
   } else {
     HttpUtils::sendErrorResponse(req, "400 Bad Request", "write",
@@ -140,7 +139,12 @@ esp_err_t ValuesApi::handleValuesRead(httpd_req_t* req) {
 
   Command* command = instance_->command_manager_.findCommand(key);
   if (command != nullptr) {
-    command->setLast(0);
+    if (instance_->command_manager_.requestRead(*command) == 0 &&
+        getEbusController().isConfigured()) {
+      HttpUtils::sendErrorResponse(req, "503 Service Unavailable", "read",
+                                   "Scheduler queue full, retry later");
+      return ESP_OK;
+    }
     HttpUtils::sendSuccessResponse(req, "read", "requested");
   } else {
     HttpUtils::sendErrorResponse(req, "404 Not Found", "read",

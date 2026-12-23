@@ -65,6 +65,8 @@ class CommandManager {
 
   Command* nextActiveCommand();
 
+  uint32_t enqueueWrite(Command& command, ebus::ByteView full_write);
+  uint32_t requestRead(Command& command);
   void updateData(const ebus::ProtocolInfo& info);
 
   void fetchValues(const ebus::JsonChunkVisitor& visitor) const;
@@ -119,6 +121,8 @@ class CommandManager {
   bool legacy_rewrite_pending_ = false;
 
   void deserializeCommands(FILE* file);
+  void enqueueReadbackLocked(Command& command);
+  void notifyCommandUpdated(Command& command);
 };
 
 extern CommandManager command_manager;

@@ -15,11 +15,13 @@
 #include <ebus/detail/json_reader.hpp>
 #include <ebus/detail/json_writer.hpp>
 #include <ebus/detail/protocol_limits.hpp>
+#include <ebus/priority.hpp>
 #include <limits>
 #ifdef EBUS_COMMANDS_FILE_PATH
 #include <unistd.h>
 #endif
 
+#include "app/ebus_accessor.hpp"
 #include "app/mqtt.hpp"
 #include "system/logger.hpp"
 
@@ -474,13 +476,57 @@ Command* CommandManager::nextActiveCommand() {
 
   return next;
 }
-void CommandManager::updateData(const ebus::ProtocolInfo& info) {
+uint32_t CommandManager::enqueueWrite(Command& command,
+                                      ebus::ByteView full_write) {
+  if (full_write.empty()) return 0;
   std::lock_guard<std::recursive_mutex> lock(mutex_);
 
-  Command* command = nullptr;
-  if (info.poll_id != 0) {
-    command = findCommand(info.poll_id);
-  }
+  const uint32_t session = getEbusController().enqueue(
+      ebus::priority::send, full_write, command.getWriteSessionId());
+  if (session == 0) return 0;
+
+  command.setWriteSessionId(session);
+  command.setReadSessionId(0);
+  command.setPending(true);
+  notifyCommandUpdated(command);
+  return session;
+}
+
+uint32_t CommandManager::requestRead(Command& command) {
+  std::lock_guard<std::recursive_mutex> lock(mutex_);
+
+  // A write already pending will enqueue its own readback on completion.
+  if (command.getWriteSessionId() != 0) return command.getWriteSessionId();
+  if (command.getReadCmd().empty()) return 0;
+
+  const uint32_t session = getEbusController().enqueue(
+      ebus::priority::schedule, command.getReadCmd(),
+      command.getReadSessionId());
+  if (session == 0) return 0;
+
+  command.setReadSessionId(session);
+  command.setPending(true);
+  notifyCommandUpdated(command);
+  return session;
+}
+
+void CommandManager::enqueueReadbackLocked(Command& command) {
+  const uint32_t previous_read = command.getReadSessionId();
+  command.setReadSessionId(0);
+  if (command.getReadCmd().empty()) return;
+
+  const uint32_t session = getEbusController().enqueue(
+      ebus::priority::schedule, command.getReadCmd(), previous_read);
+  command.setReadSessionId(session);
+}
+
+void CommandManager::notifyCommandUpdated(Command& command) {
+  if (data_updated_callback_) data_updated_callback_(command.getKey());
+  if (data_updated_log_callback_) data_updated_log_callback_(command.getKey());
+}
+
+void CommandManager::updateData(const ebus::ProtocolInfo& info) {
+  std::lock_guard<std::recursive_mutex> lock(mutex_);
 
   auto update = [this](Command* cmd, const ebus::ProtocolInfo& info) {
     if (cmd->getFieldCount() == 0) return;
@@ -504,15 +550,42 @@ void CommandManager::updateData(const ebus::ProtocolInfo& info) {
       cmd->setData(ebus::range(info.slave_view, 1, data_len));
     }
 
-    if (data_updated_callback_) {
-      data_updated_callback_(cmd->getKey());
+    // A regular poll must not clear pending while a write or its readback is
+    // still in flight. The readback handler clears its session before update.
+    if (cmd->getWriteSessionId() == 0 && cmd->getReadSessionId() == 0) {
+      cmd->setPending(false);
     }
-
-    if (data_updated_log_callback_) {
-      data_updated_log_callback_(cmd->getKey());
-    }
+    notifyCommandUpdated(*cmd);
   };
 
+  // A retryable error keeps its session alive: the scheduler will retry with
+  // backoff, and only the final result may trigger the readback.
+  if (info.is_error && !info.terminal) return;
+
+  // Correlate terminal write/read events by their scheduler session. Both a
+  // successful write and a final failed write need a readback to establish
+  // the actual value after the last attempt.
+  if (info.session_id != 0) {
+    for (size_t i = 0; i < commands_.size(); i++) {
+      Command& cmd = commands_[i];
+      if (cmd.getWriteSessionId() == info.session_id) {
+        cmd.setWriteSessionId(0);
+        enqueueReadbackLocked(cmd);
+        return;
+      }
+      if (cmd.getReadSessionId() == info.session_id) {
+        cmd.setReadSessionId(0);
+        if (info.is_error) return;
+        update(&cmd, info);
+        return;
+      }
+    }
+  }
+
+  if (info.is_error) return;
+
+  Command* command = nullptr;
+  if (info.poll_id != 0) command = findCommand(info.poll_id);
   if (command) {
     update(command, info);
     return;
@@ -568,6 +641,7 @@ void CommandManager::fetchValues(const ebus::JsonChunkVisitor& visitor) const {
         if (fields > 0) cmd->writeFieldText(writer, 0);
         writer.writeField("age", age);
         writer.writeField("write", cmd->hasWriteCmd());
+        writer.writeField("pending", cmd->isPending());
         writer.writeField("active", cmd->getActive());
       } else {
         // Multi-field: one row per field so dumb renderers (values page)
@@ -591,6 +665,7 @@ void CommandManager::fetchValues(const ebus::JsonChunkVisitor& visitor) const {
           cmd->writeFieldText(writer, f);
           writer.writeField("age", age);
           writer.writeField("write", cmd->hasWriteCmd());
+          writer.writeField("pending", cmd->isPending());
           writer.writeField("active", cmd->getActive());
         }
       }

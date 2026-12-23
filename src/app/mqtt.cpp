@@ -679,8 +679,10 @@ void Mqtt::handleRead(std::string_view payload) {
 
   Command* command = command_manager.findCommand(key_view);
   if (command != nullptr) {
-    command->setLast(0);  // Trigger immediate physical poll
-    handleValueUpdate(key_view);
+    if (command_manager.requestRead(*command) == 0 &&
+        getEbusController().isConfigured()) {
+      publishResponse("read", "Scheduler queue full, retry later");
+    }
   } else {  // Use snprintf for error response
     char err_buf[128];
     snprintf(err_buf, sizeof(err_buf), "key '%.*s' not found",
@@ -762,7 +764,7 @@ void Mqtt::handleWrite(std::string_view payload) {
         publishResponse("write", "Invalid write command format");
         return;
       }
-      if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+      if (command_manager.enqueueWrite(*command, full_write) == 0 &&
           getEbusController().isConfigured()) {
         logger.warn("[MQTT] Write dropped: scheduler queue full");
         publishResponse("write", "Scheduler queue full, retry later");
@@ -781,7 +783,6 @@ void Mqtt::handleWrite(std::string_view payload) {
                                command->getName().data());
                       writer.writeField("status", status_buf);
                     });
-      command->setLast(0);
     } else {
       // Use snprintf for error response
       publishStream("response", 0, false,
@@ -853,12 +854,11 @@ void Mqtt::handleDirectWrite(std::string_view key, std::string_view val_view) {
       logger.warn("Invalid write command format");
       return;
     }
-    if (getEbusController().enqueue(ebus::priority::send, full_write) == 0 &&
+    if (command_manager.enqueueWrite(*command, full_write) == 0 &&
         getEbusController().isConfigured()) {
       logger.warn("[MQTT] Write dropped: scheduler queue full");
       return;
     }
-    command->setLast(0);
     char buf[128];
     snprintf(buf, sizeof(buf), "[MQTT] Scheduled write for '%.*s'",
              (int)key.size(), key.data());
@@ -877,7 +877,7 @@ void Mqtt::handleValueUpdate(std::string_view key) {
 
   // Append : si le compagnon n'a aucune donnée (timeout, jamais pollé), ne
   // pas publier la chaîne tronquée — HA conserve sa dernière valeur complète.
-  if (cmd->hasUnresolvedAppend()) return;
+  if (!cmd->isPending() && cmd->hasUnresolvedAppend()) return;
 
   std::optional<ebus::DataValue> decoded;
   if (cmd->getFieldCount() > 0) {

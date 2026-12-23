@@ -56,6 +56,13 @@ class Command {
   const uint32_t& getSessionId() const;
   void setSessionId(const uint32_t id);
 
+  const uint32_t& getWriteSessionId() const;
+  void setWriteSessionId(uint32_t id);
+  const uint32_t& getReadSessionId() const;
+  void setReadSessionId(uint32_t id);
+  bool isPending() const;
+  void setPending(bool pending);
+
   const uint16_t& getPollId() const;
   void setPollId(const uint16_t id);
 
@@ -155,6 +162,9 @@ class Command {
 
  private:
   uint32_t session_id_ = 0;
+  uint32_t write_session_id_ = 0;
+  uint32_t read_session_id_ = 0;
+  bool pending_ = false;
   uint16_t poll_id_ = 0;
   uint32_t last_ = 0;
   PollSequence data_;

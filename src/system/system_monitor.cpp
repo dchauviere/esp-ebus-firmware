@@ -353,9 +353,8 @@ void SystemMonitor::processProtocolInfo() {
 
     if (item.info.is_error) {
       Mqtt::publishError(item.info);
-    } else {
-      command_manager.updateData(item.info);
     }
+    command_manager.updateData(item.info);
   }
 }
 
