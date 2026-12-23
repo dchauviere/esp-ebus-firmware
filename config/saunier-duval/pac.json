@@ -29,8 +29,6 @@
 {"key":"28","name":"Mipro/Zone1/Name2","read_cmd":"15b52406020003001800","write_cmd":"","interval":300,"master":false,"fields":[{"name":"name2","profile":"char5","position":5,"ha_profile":""}]},
 {"key":"29","name":"Mipro/Zone2/Name","read_cmd":"15b52406020003011700","write_cmd":"","interval":300,"master":false,"fields":[{"name":"name","profile":"char5","position":5,"ha_profile":"sensor_text","append":"30:name2"}]},
 {"key":"30","name":"Mipro/Zone2/Name2","read_cmd":"15b52406020003011800","write_cmd":"","interval":300,"master":false,"fields":[{"name":"name2","profile":"char5","position":5,"ha_profile":""}]},
-{"key":"31","name":"Mipro/Zone1/DayTemp","read_cmd":"15b52406020003000700","write_cmd":"15b5240a020103000700","interval":60,"master":false,"fields":[{"name":"daytemp","profile":"float32_celsius","position":5,"ha_profile":"number_temperature","min":5,"max":30}]},
-{"key":"32","name":"Mipro/Zone2/DayTemp","read_cmd":"15b52406020003010700","write_cmd":"15b5240a020103010700","interval":60,"master":false,"fields":[{"name":"daytemp","profile":"float32_celsius","position":5,"ha_profile":"number_temperature","min":5,"max":30}]},
 {"key":"33","name":"Mipro/Zone1/NightTemp","read_cmd":"15b52406020003000900","write_cmd":"15b5240a020103000900","interval":60,"master":false,"fields":[{"name":"nighttemp","profile":"float32_celsius","position":5,"ha_profile":"number_temperature","min":5,"max":30}]},
 {"key":"34","name":"Mipro/Zone2/NightTemp","read_cmd":"15b52406020003010900","write_cmd":"15b5240a020103010900","interval":60,"master":false,"fields":[{"name":"nighttemp","profile":"float32_celsius","position":5,"ha_profile":"number_temperature","min":5,"max":30}]}
 ]

@@ -15,8 +15,10 @@ mode réduit 22 °C. Ce document doit être mis à jour après chaque nouvelle
 observation ou correction de mapping.
 
 **Avertissement** : ce document décrit des **lectures** (valeurs observées le
-14/12/2026). Huit commandes ont de plus un `write_cmd` configuré dans
-`config/saunier-duval/pac.json`. **Première écriture validée sur le bus le
+14/12/2026). Six commandes ont de plus un `write_cmd` configuré dans
+`config/saunier-duval/pac.json` (les clés 31/32 `DayTemp` ont été retirées le
+2026-12-23 : le miPro R ne propose que 3 modes — Off/Auto/Réduit = 0/1/3 — le
+mode `day` n'a pas d'entrée menu). **Première écriture validée sur le bus le
 2026-12-15** (firmware ≥ `aa5c974`, mode écriture activé) : `NightTemp` zone 1
 (clé 33), aller-retour 22.0 → 21.5 → relecture OK (~60 s) → restauration 22.0
 (~40 s) ; la trame vue au tap est `ff15b5240a020103000900 0000b041`
@@ -65,7 +67,7 @@ aller-retour 22,0 → 21,5 → 22,0, trames `ff15b5240a0201030{0,1}{14,09}00`
 `RoomTempDesired` met aussi à jour `NightTemp` de la zone** (le desired
 effectif en nuit *est* le setpoint nuit) : une seule écriture de consigne
 suffit, mais vérifier les deux registres après un test. Clés 31/32
-(`DayTemp`) non validées.
+(`DayTemp`) retirées de la config le 2026-12-23 (miPro R sans mode `day`).
 
 **Capture octet par octet du 2026-12-22** (tap corrigé, commit `818c81e`) :
 la transaction d'écriture NightTemp z1 se déroule **parfaitement** —
@@ -73,8 +75,8 @@ la transaction d'écriture NightTemp z1 se déroule **parfaitement** —
 `00` (ACK esclave), `02 00 03 2f` (réponse NN=2, DD=`00 03`, CRC),
 `00` (ACK maître), `aa` (SYN). **Le miPro RÉPOND donc aux écritures** avec
 `00 03` (aussi sur OpMode) ; latence POST → émission mesurée à 0,2–0,4 s.
-Les write_cmd restants (OpMode zone 2, RoomTempDesired, DayTemp, zone 2)
-sont à valider. Comportement d'écriture (observé 2026-12-22) : ~18 % des
+Les write_cmd restants (OpMode zone 2, RoomTempDesired, NightTemp zone 2)
+sont validés ; `DayTemp` (clés 31/32) retiré de la config le 2026-12-23. Comportement d'écriture (observé 2026-12-22) : ~18 % des
 transmissions actives (lectures **et** écritures) sont interrompues en cours
 de trame sur ce bus multi-maîtres (0x03/0x10/0x71/nous) — un SYN arrivé en
 milieu de trame termine le transfert (spec) ; le scheduler retry avec backoff
@@ -110,15 +112,17 @@ seule sa réponse décodée lève `pending`. Les erreurs retryables sont marqué
 pendant chaque write et readback automatique. Une relecture de restauration a
 timeout, la valeur est restée `null/pending:true`, puis le retry a confirmé
 22 °C avec `pending:false`. Capture de 180 s sans `Illegal FSM Transition`.
+Les write_cmd restants (OpMode zone 2, RoomTempDesired, NightTemp zone 2)
+sont validés ; `DayTemp` (clés 31/32) retiré de la config le 2026-12-23.
 
 Inventaire des `write_cmd` : clés 08/09 `Mipro/Zone{1,2}/OpMode`
 (08 = `ecb52407020103000600`, 09 = `15b52407020103010600` + 1 octet —
 adresses par zone, voir avertissement en tête de document), clés 12/13
 `Mipro/Zone{1,2}/RoomTempDesired` (`15b5240a0201030{0,1}1400` + float32 LE),
-clés 31–34 `Mipro/Zone{1,2}/DayTemp` / `NightTemp`
-(`15b5240a0201030{0,1}{07,09}00` + float32 LE, même convention) ; entités HA
-correspondantes : select (OpMode, 4 options off/auto/day/night conservées) et
-number 5–30 °C (consignes).
+clés 33/34 `Mipro/Zone{1,2}/NightTemp`
+(`15b5240a0201030{0,1}0900` + float32 LE, même convention) ; entités HA
+correspondantes : select (OpMode, 3 options off/auto/night — `day` retiré le
+2026-12-23) et number 5–30 °C (consignes).
 
 ---
 
@@ -195,7 +199,6 @@ Convention du firmware (cf. `command_manager.cpp:490-492`) :
 | 14/15 | Mipro/Zone{1,2}/RoomTemp | `15b524060200030{X}0f00` | poll | 60 s | température de pièce |
 | 16 | Mipro/Hc1ActualFlowTempDesired | `15b52406020002000700` | poll | 60 s | loi d'eau demandée à la PAC |
 | 27/28+29/30 | Mipro/Zone{1,2}/Name + Name2 (append) | `15b524060200030{X}1{7,8}00` | poll | 300 s | libellés des zones (concaténation firmware) |
-| 31/32 | Mipro/Zone{1,2}/DayTemp | `15b524060200030{X}0700` | poll | 60 s | consigne jour/confort de zone |
 | 33/34 | Mipro/Zone{1,2}/NightTemp | `15b524060200030{X}0900` | poll | 60 s | consigne nuit/réduit de zone |
 | 17 | VR70/Mc2Operation | `52b5230402` | écrite par le miPro (maître) | continu | circuit mixé MC2 (zone PLAFOND) |
 | 18 | VR70/SetActorState | `52b52308` | écrite par le miPro (maître) | continu | relais r1/r3 (circulateur RAD) |
@@ -297,8 +300,8 @@ Réponses : les 4 premiers octets esclaves répètent le préfixe de requête
 | `room` (zone 1) | 14 | 5 | FLOAT32 °C | −50…180 | Température de pièce mesurée zone 1 | 19,4 °C |
 | `room` (zone 2) | 15 | 5 | FLOAT32 °C | idem | Température de pièce mesurée zone 2 | 21,5 °C |
 | `desired` (HC1) | 16 | 5 | FLOAT32 °C | — | Loi d'eau : départ chauffage demandé par le miPro à la HMU (`Hc1ActualFlowTempDesired`) | 50,1 °C |
-| `daytemp` (zone 1) | 31 | 5 | FLOAT32 °C | 5…30, pas 0,5 | Consigne **jour/confort** zone 1 (`Z1DayTemp`, `15.b7s.tsp:1056`) — entité HA number (write_cmd préparé, non validé sur le bus) | 19 °C |
-| `daytemp` (zone 2) | 32 | 5 | idem | idem | Consigne jour/confort zone 2 (`Z2DayTemp`, même bloc zone 2) | 19 °C |
+| `daytemp` (zone 1) | 31 | 5 | FLOAT32 °C | 5…30, pas 0,5 | Consigne **jour/confort** zone 1 (`Z1DayTemp`, `15.b7s.tsp:1056`) — **retirée de la config le 2026-12-23** : le miPro R n'a pas de mode `day` (menu : Off/Auto/Réduit = 0/1/3) | 19 °C |
+| `daytemp` (zone 2) | 32 | 5 | idem | idem | Consigne jour/confort zone 2 (`Z2DayTemp`, même bloc zone 2) — **retirée de la config le 2026-12-23** (même raison) | 19 °C |
 | `nighttemp` (zone 1) | 33 | 5 | FLOAT32 °C | 5…30, pas 0,5 | Consigne **nuit/réduit** zone 1 (`Z1NightTemp` `15.b7s.tsp:1080` = `Z1SetbackTemp` `15.ctls2.tsp:1618`, bornes 5–30 pas 0,5) — entité HA number. **Écriture validée sur le bus le 2026-12-15** : 22.0 → 21.5 relu à ~60 s, restauration 22.0 à ~40 s (trame `ff15b5240a020103000900` + float32 LE) | 22 °C |
 | `nighttemp` (zone 2) | 34 | 5 | idem | idem | Consigne nuit/réduit zone 2 (`Z2NightTemp`/`Z2SetbackTemp`) — write_cmd préparé, non validé | 22 °C |
 | `name` (zone 1) | 27 | 5 | CHAR5 | 5 car. ASCII | Libellé complet zone 1 = `name` + append `"28:name2"` (1re partie `Z1Name1`, `15.b7s.tsp:1150`) | « RAD » |
@@ -413,9 +416,10 @@ registre EXP doit donc utiliser un profil `float32_*` avec l'invalide
 1. **OpMode miPro** : ne pas réutiliser `Values_opmode2` du `_templates.tsp`
    pour les zones du miPro (0=off, 1=auto, 2=manual) — le bus renvoie 3 pour
    « réduit ». Toute nouvelle lecture de la famille B5 24 doit utiliser le
-   mapping 0/1/2/3 = off/auto/day/night. Le menu du miPro R n'offre que 3
+   mapping 0/1/3 = off/auto/night. Le menu du miPro R n'offre que 3
    choix (Off, Auto, Réduit = 0/1/3) : `day` (2) est un état bus sans entrée
-   menu, à éviter en écriture depuis HA (confirmation utilisateur 2026-12-14).
+   menu, **retiré de la config HA et des write_cmd le 2026-12-23**
+   (confirmation utilisateur 2026-12-14, applied 2026-12-23).
 2. **`phase`** : codes non énumérés pour notre génération ; se fier aux
    observations (12 = compresseur au mini).
 3. **Registres B5 1A** : préfixes HW-dépendants ; `SourceTempInput/Output`
@@ -629,14 +633,15 @@ peu d'intérêt HA, non détaillés.)
 `read_cmd` = `15b524060200030{X}<R>00` avec `{X}` = 0 (zone RAD) / 1 (zone
 PLAFOND), valeur pos. 5. Source zone 1 : `15.b7s.tsp:996-1168` ; zone 2 :
 `15.b7s.tsp:1172-1340` (mêmes registres). ⚠️ `opmode` : garder le mapping
-miPro 0/1/2/3 = off/auto/day/night (§5.1).
+miPro 0/1/3 = off/auto/night (§5.1) — le mode `day` (2) n'existe pas sur le
+miPro R.
 
 | R | Modèle (Z1) | Type | Description |
 |---|---|---|---|
 | 0x01 | `Z1OpModeCooling` (`15.b7s.tsp:1009`) | opmode | Mode refroidissement de la zone |
 | 0x02 | `Z1CoolingTemp` (`15.b7s.tsp:1017`) | EXP °C | Consigne refroidissement |
 | 0x03/0x04/0x05 | `Z1HolidayStart/EndPeriod`, `Z1HolidayTemp` (`15.b7s.tsp:1025,1033,1041`) | HDA3 / EXP °C | Période et consigne vacances |
-| 0x07 | `Z1DayTemp` (`15.b7s.tsp:1057`) | EXP °C | Consigne **jour/confort** (vs 0x14 = consigne active) — **configurée en clés 31/32 (write_cmd préparé)** |
+| 0x07 | `Z1DayTemp` (`15.b7s.tsp:1057`) | EXP °C | Consigne **jour/confort** (vs 0x14 = consigne active) — **retirée de la config le 2026-12-23** : miPro R sans mode `day` |
 | 0x08 | `Z1QuickVetoTemp` (`15.b7s.tsp:1065`) | EXP °C | Override manuel temporaire (Quick Veto) |
 | 0x09 | `Z1NightTemp` (`15.b7s.tsp:1081`) | EXP °C | Consigne **nuit/réduit** (= 22 °C chez nous) — **configurée en clés 33/34 (write_cmd préparé)** ; même registre que `Z1SetbackTemp` (`15.ctls2.tsp:1618`, bornes 5–30 pas 0,5) |
 | 0x0C/0x0D | `Z1BankHolidayStart/EndPeriod` (`15.b7s.tsp:1089,1097`) | HDA3 | Période jours fériés |
@@ -694,11 +699,13 @@ est à confirmer par le scan avant toute config.
   mensuels/annuels sans utility meter côté HA.
 - **Suivi d'usage** : compteurs FF34 complémentaires (6.3) et `RunStats` (6.5)
   pour cycles/jour ; `BuildingCircuitFlow` (6.1) pour le débit.
-- **Confort/pilotage** : `Z*DayTemp`/`Z*NightTemp` (6.10, consignes
-  confort/réduit configurées au miPro — **fait : clés 31–34 le 2026-12-14**,
-  obs. 19 °C / 22 °C, NightTemp z1 validée en écriture le 2026-12-15),
+- **Confort/pilotage** : `Z*NightTemp` (6.10, consigne
+  réduit configurée au miPro — **fait : clés 33/34 le 2026-12-14**,
+  obs. 22 °C, validées en écriture le 2026-12-15 et 2026-12-23),
   `Z*QuickVetoTemp`,
   `Hc1FlowTemp` (départ mesuré), `Hc1MixerMovement`, `RoomHumidity`.
+  Note : `Z*DayTemp` retiré de la config le 2026-12-23 (miPro R sans mode
+  `day`, menu Off/Auto/Réduit = 0/1/3).
 - **À éviter** : famille `B5 09 54` RunData (6.7, ne répond pas), menus de
   test `B5 14` et VWZIO (niveau service, interdits d'exposition — fact n°5),
   écritures `install`/`service` (6.6, 6.12).

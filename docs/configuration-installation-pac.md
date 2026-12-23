@@ -36,7 +36,8 @@ la règle 6 est obsolète sur ce point).
 - **Contrainte de pilotage** : le circuit RAD doit être **arrêté quand toutes les
   vannes sont fermées**, pour que le circulateur de la zone ne force pas à vide.
   Prévu via l'écriture de `Z1OpMode` (circuit `700`, ID `B5 24 02 01 03 00 06 00`,
-  valeurs `off: 0 / auto: 1 / day: 2 / night: 3`, cf. `15.700.tsp` et
+  valeurs `off: 0 / auto: 1 / night: 3` — le mode `day` (2) n'existe pas sur le
+  miPro R, cf. §5, cf. `15.700.tsp` et
   `_templates.tsp:942`) avec mémorisation du mode précédent et hystérésis
   (~10–15 min toutes vannes fermées). **Non validé sur le bus** : cf. §5.
 
@@ -98,27 +99,26 @@ les entités découvertes (select `Mipro Zone2 OpMode`, number
 - En mode réduit, écrire `RoomTempDesired` met aussi à jour `NightTemp`.
 
 ### Reste à valider sur le bus
-1. **Clés 31/32 `DayTemp`** : aller-retour comme 12/13. Nécessaires si
-   pilotage en mode `day`.
-2. **Pilotage en `day`/`auto`** : le planning du miPro écrase-t-il la consigne
-   externe ? (STRAT règle 3) — seul le mode réduit est validé.
-3. **Tenue longue des `OpMode`** : observer si le planning réécrit `off`/`auto`
+1. **Pilotage en `auto`** : le planning du miPro écrase-t-il la consigne
+   externe ? (STRAT règle 3) — seul le mode réduit est validé. Le mode `day`
+   n'existe pas sur le miPro R (menu : Off/Auto/Réduit = 0/1/3).
+2. **Tenue longue des `OpMode`** : observer si le planning réécrit `off`/`auto`
    au-delà de ~10 min et après redémarrage de l'adaptateur.
-4. **Z2 → MC2** : changer la consigne z2 et vérifier que `vr_70.Mc2Operation`
+3. **Z2 → MC2** : changer la consigne z2 et vérifier que `vr_70.Mc2Operation`
    suit (tranche l'hypothèse du §2, zone PLAFOND = circuit mixé MC2).
-5. **Effet de `Z1OpMode=off` sur le circulateur RAD** : le relais VWZIO
+4. **Effet de `Z1OpMode=off` sur le circulateur RAD** : le relais VWZIO
    `SetActorState` r1/r3 passe-t-il à off ? (validation de bout en bout de
    l'arrêt circuit « toutes vannes fermées »).
-6. **Latence consigne → départ** par zone (cale le throttle HA).
+5. **Latence consigne → départ** par zone (cale le throttle HA).
 
 ### Côté Home Assistant (à implémenter)
-7. Paquet `homeassistant/pac_saunier_duval.yaml` : select « source de
+6. Paquet `homeassistant/pac_saunier_duval.yaml` : select « source de
    pilotage » par zone, agrégation max des vannes ouvertes, arrêt circuit
    avec hystérésis 10–15 min, garde-fou sonde < 8–10 °C, détection de
    contre-ordre (STRAT règle 5), repli (règle 7). Actuel : zone 1 seule,
    sans logique vannes.
-8. Consigner les entity_id des sondes et vannes Zigbee (§4).
-9. Zone 2 : étendre la logique après pose des vannes RDC (actuellement
+7. Consigner les entity_id des sondes et vannes Zigbee (§4).
+8. Zone 2 : étendre la logique après pose des vannes RDC (actuellement
    pilotage manuel uniquement).
 
 Rappels : ne jamais écrire `VR70/SetActorState`, `VR70/Mc2Operation` ni
@@ -132,12 +132,17 @@ La configuration des commandes eBUS du firmware ESP32 vit dans
 `circuit/Message`, trame brute `ZZ+PB+SB+NN+DD…` — le firmware insère son
 propre QQ à l'émission —, intervalle de polling, champs décodés avec leur
 profil et leur entité HA cible). Référence détaillée champ par champ :
-`docs/reference-champs-pac.md`. État actuel : 34 commandes, dont 8 avec un
+`docs/reference-champs-pac.md`. État actuel : 32 commandes, dont 6 avec un
 `write_cmd` préparé (clés 08/09 `Z{1,2}OpMode`, 12/13
-`Z{1,2}RoomTempDesired`, 31/32 `Z{1,2}DayTemp`, 33/34 `Z{1,2}NightTemp` —
+`Z{1,2}RoomTempDesired`, 33/34 `Z{1,2}NightTemp` —
 inertes tant que le mode écriture
 `busWriteEnabled` n'est pas activé, fact n° 5). Les écritures suivent la
 STRAT (via le paquet HA, MQTT `ebus<id>/set/<clé>`).
+
+**Note (2026-12-23)** : les clés 31/32 (`DayTemp`) ont été retirées de la
+configuration. Le miPro R ne propose que 3 modes par zone (Off/Auto/Réduit
+= 0/1/3), le mode `day` (2) n'a pas d'entrée menu et n'est pas utilisable.
+Les consignes jour ne sont donc pas pilotables depuis HA.
 
 (L'ancien fichier `commands-pac-saunier-duval.json` à la racine du dépôt,
 obsolète, a été supprimé le 2026-12-14.)
@@ -151,21 +156,19 @@ obsolète, a été supprimé le 2026-12-14.)
 - **Polling actif 60 s** : `HMU/CurrentElectricPower` (registre B5 09, autorisé
   par #604), les registres `B5 1A` (TargetFlowTemp, puissances, heures
   compresseur…) et les paramètres de zone du miPro (0x15, famille `B5 24 06`) :
-  `Mipro/Zone{1,2}/OpMode` (0=off, 1=auto, 2=day, 3=night ; le menu du
-  miPro R n'offre que Off/Auto/Réduit = 0/1/3, `day` sans entrée menu), 
+  `Mipro/Zone{1,2}/OpMode` (0=off, 1=auto, 3=night ; le menu du
+  miPro R n'offre que Off/Auto/Réduit = 0/1/3, `day` (2) sans entrée menu),
   `Mipro/Zone{1,2}/ValveStatus`, `Mipro/Zone{1,2}/RoomTempDesired`,
   `Mipro/Zone{1,2}/RoomTemp`, `Mipro/Hc1ActualFlowTempDesired` (loi d'eau
-  demandée par le miPro à la HMU), `Mipro/Zone{1,2}/DayTemp` (consigne
-  jour/confort, ext 0x07) et `Mipro/Zone{1,2}/NightTemp` (consigne
-  nuit/réduit, ext 0x09) — write_cmd préparés pour ces quatre dernières ;
+  demandée par le miPro à la HMU), `Mipro/Zone{1,2}/NightTemp` (consigne
+  nuit/réduit, ext 0x09) — write_cmd préparé ;
   **validées sur le bus le 2026-12-23** : clés 12/13 (`RoomTempDesired`
   z1/z2, aller-retour 22,0 → 21,5 → 22,0 avec relectures), clé 33
   (`NightTemp` z1) et clé 34 (`NightTemp` z2, restauration 5 → 22 °C).
   **Comportement miPro en mode réduit** : écrire `RoomTempDesired` met aussi
   à jour `NightTemp` de la zone (le « desired » effectif en nuit *est* le
   setpoint nuit) — une écriture de consigne suffit donc, mais vérifier les
-  deux registres après un test. Restent à valider : clés 31/32 (`DayTemp`
-  z1/z2), inutiles en mode réduit.
+  deux registres après un test.
 
 Notes techniques vérifiées dans les sources :
 - réponses `B5 24` : les 4 premiers octets esclave répètent le préfixe de
