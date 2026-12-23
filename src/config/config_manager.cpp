@@ -166,7 +166,8 @@ void fillJsonFromNvs(ebus::detail::JsonWriter& writer, nvs_handle_t handle) {
     // AppConfig::mergeFlatJson for the matching keep-on-empty rule.
     const bool is_secret = std::strcmp(info.key, "wifiPassword") == 0 ||
                            std::strcmp(info.key, "mqttPass") == 0 ||
-                           std::strcmp(info.key, "apModePassword") == 0;
+                           std::strcmp(info.key, "apModePassword") == 0 ||
+                           std::strcmp(info.key, "httpPassword") == 0;
     if (!is_secret) {
       std::string value;
       if (readEntryValueAsString(handle, info, value)) {
@@ -375,6 +376,7 @@ void ConfigManager::fetchConfig(const ebus::JsonChunkVisitor& visitor) {
       field("rootTopic", defaults.mqtt.root_topic.c_str());
       field("haEnabled", defaults.mqtt_ha.enabled);
       field("httpHeaders", defaults.http.headers.c_str());
+      field("httpUser", defaults.http.user.c_str());
       // Passwords are never returned, including reset defaults.
     }
   }
@@ -416,7 +418,8 @@ bool ConfigManager::writeConfigJson(std::string_view body, std::string& error) {
         // Keep-on-empty for credentials (mirrors AppConfig::mergeFlatJson):
         // an empty password means "keep the stored one", never "clear it".
         if (value.empty() && (key == "wifiPassword" || key == "mqttPass" ||
-                              key == "apModePassword")) {
+                              key == "apModePassword" ||
+                              key == "httpPassword")) {
           continue;
         }
         if (!::writeString(handle, key.c_str(), value, error)) {

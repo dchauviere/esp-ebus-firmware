@@ -63,6 +63,10 @@ struct AppConfig {
 
   struct Http {
     ebus::FixedString<512> headers;
+    // Basic auth for the web IHM and /api/v1/*. Empty user OR password =
+    // auth disabled (setup mode). Password is never served by GET endpoints.
+    ebus::FixedString<32> user;
+    ebus::FixedString<64> pass;
   } http;
 
   void reset();

@@ -24,6 +24,8 @@ void AppConfig::reset() {
   bus.system_response = true;
   bus.scan_on_startup = false;
   bus.write_enabled = false;
+  http.user = "";
+  http.pass = "";
 }
 
 bool AppConfig::isValid() const {
@@ -93,7 +95,8 @@ bool AppConfig::isKnownFlatKey(std::string_view key) {
          key == "busWriteEnabled" ||
          key == "mqttEnabled" || key == "mqttServer" || key == "mqttUser" ||
          key == "mqttPass" || key == "rootTopic" || key == "mqttPayload" ||
-         key == "haEnabled" || key == "thingName" || key == "httpHeaders";
+         key == "haEnabled" || key == "thingName" || key == "httpHeaders" ||
+         key == "httpUser" || key == "httpPassword";
 }
 
 bool AppConfig::mergeFlatJson(
@@ -180,6 +183,11 @@ bool AppConfig::mergeFlatJson(
         mqtt_ha.thing_name.assign(value);
       } else if (key == "httpHeaders") {
         http.headers.assign(value);
+      } else if (key == "httpUser") {
+        http.user.assign(value);
+      } else if (key == "httpPassword") {
+        // Keep-on-empty: the GET endpoint never serves passwords.
+        if (!value.empty()) http.pass.assign(value);
       } else if (unknowns != nullptr) {
         unknowns->emplace_back(key, std::string(value));
       }
@@ -257,4 +265,8 @@ void AppConfig::collectDrift(const AppConfig& live, const AppConfig& requested,
     keys.emplace_back("thingName");
   if (driftStr(live.http.headers, requested.http.headers))
     keys.emplace_back("httpHeaders");
+  if (driftStr(live.http.user, requested.http.user))
+    keys.emplace_back("httpUser");
+  if (driftStr(live.http.pass, requested.http.pass))
+    keys.emplace_back("httpPassword");
 }

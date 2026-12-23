@@ -9,6 +9,7 @@
 #include <mutex>
 #include <utility>
 
+#include "network/http_auth.hpp"
 #include "system/logger.hpp"
 
 namespace HttpUtils {
@@ -88,8 +89,27 @@ ebus::detail::JsonReader& StreamingReader::jsonReader() {
   return fallback_reader_;
 }
 
+namespace {
+
+// Single interception point for every HTTP route: the original handler is
+// passed through httpd_uri_t.user_ctx (copied into httpd_req_t.user_ctx by
+// the server) and invoked only after HttpAuth::checkRequest succeeds.
+esp_err_t authTrampoline(httpd_req_t* req) {
+  auto original =
+      reinterpret_cast<esp_err_t (*)(httpd_req_t*)>(req->user_ctx);
+  if (!HttpAuth::checkRequest(req)) return ESP_OK;
+  return original != nullptr ? original(req) : ESP_FAIL;
+}
+
+}  // namespace
+
 bool registerRoute(httpd_handle_t server, const httpd_uri_t& route) {
-  const esp_err_t err = httpd_register_uri_handler(server, &route);
+  httpd_uri_t wrapped = route;
+  if (route.handler != nullptr && route.handler != &authTrampoline) {
+    wrapped.user_ctx = reinterpret_cast<void*>(route.handler);
+    wrapped.handler = &authTrampoline;
+  }
+  const esp_err_t err = httpd_register_uri_handler(server, &wrapped);
   if (err != ESP_OK) {
     char buf[128];
     snprintf(buf, sizeof(buf), "HTTP route register failed: %s (%s)", route.uri,
