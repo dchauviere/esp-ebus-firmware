@@ -1,0 +1,11 @@
+[submodule "lib/ebus"]
+	path = lib/ebus
+	url = git@github.com:dchauviere/ebus.git
+	branch = saunier_duval
+[submodule "evidences/ebusd"]
+	path = evidences/ebusd
+	url = https://github.com/john30/ebusd
+[submodule "evidences/ebusd-configuration"]
+	path = evidences/ebusd-configuration
+	url = https://github.com/rf-dev-lab/ebusd-configuration.git
+	branch = fix-700-varlen-names-b7s
