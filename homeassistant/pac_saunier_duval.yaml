@@ -106,11 +106,11 @@ template:
           {% for v in ['radiateur_bureau', 'radiateur_salle_de_bain_bas', 'radiateur_mae'] %}
             {% set hvac = states('climate.' ~ v) %}
             {% if hvac in ['heat', 'auto'] %}
-              {% set t = state_attr('climate.' ~ v, 'temperature') %}
-              {% if t is not none %}{% set consignes = consignes + [t | float] %}{% endif %}
+              {% set t = state_attr('climate.' ~ v, 'temperature') | float(none) %}
+              {% if t is not none %}{% set consignes = consignes + [t] %}{% endif %}
             {% endif %}
           {% endfor %}
-          {{ consignes | max if consignes | count > 0 else 'unavailable' }}
+          {{ consignes | max if consignes | count > 0 else none }}
 
       # Moyenne des sondes z1 (toutes pièces)
       - name: "PAC z1 température moyenne sondes"
@@ -123,7 +123,7 @@ template:
             states('sensor.sonde_salle_de_bain_bas_temperature'),
             states('sensor.sonde_chambre_mae_temperature')
           ] | map('float', none) | reject('none') | list %}
-          {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else 'unavailable' }}
+          {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else none }}
 
   # ── Zone 2 (PLAFOND) : sondes uniquement (pas de vannes) ─────────────────
   - sensor:
@@ -138,7 +138,7 @@ template:
             states('sensor.sonde_cuisine_temperature'),
             states('sensor.sonde_couloir_temperature')
           ] | map('float', none) | reject('none') | list %}
-          {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else 'unavailable' }}
+          {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else none }}
 
 mqtt:
   sensor:
@@ -219,29 +219,31 @@ automation:
   # ══════════════════════════════════════════════════════════════════════════
   # ZONE 1 (RAD) — Logique vannes
   # ══════════════════════════════════════════════════════════════════════════
+  # Syntaxe HA récente : liste d'automations avec triggers / conditions /
+  # actions, et clés trigger: / action: à l'intérieur des listes.
 
   # Arrêt circuit z1 IMMÉDIAT si toutes les vannes sont fermées.
   # Hysteresis à la REMONTÉE : on attend 5 min avant de restaurer si une
   # vanne se rouvre (évite les oscillations). Pas de force à vide.
-  - alias: "PAC z1 : arrêt circuit immédiat si toutes vannes fermées"
-    id: pac_z1_arret_circuit
+  - id: pac_z1_arret_circuit
+    alias: "PAC z1 : arrêt circuit immédiat si toutes vannes fermées"
     mode: single
-    trigger:
-      - platform: state
+    triggers:
+      - trigger: state
         entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         to: "on"
-      - platform: homeassistant
+      - trigger: homeassistant
         event: start
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
       - condition: state
         entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         state: "on"
-    action:
+    actions:
       # Mémoriser le timestamp de l'arrêt
-      - service: input_text.set_value
+      - action: input_text.set_value
         target:
           entity_id: input_text.pac_tout_vanes_fermees_depuis
         data:
@@ -249,18 +251,18 @@ automation:
       # Garder le mode actuel avant d'écrire off
       - variables:
           mode_actuel: "{{ states('sensor.pac_z1_mode_operatoire') }}"
-      - service: input_text.set_value
+      - action: input_text.set_value
         target:
           entity_id: input_text.pac_mode_z1_memorise
         data:
           value: "{{ mode_actuel }}"
       # Écrire OpMode=off (valeur 0) sur le miPro IMMÉDIATEMENT
-      - service: mqtt.publish
+      - action: mqtt.publish
         data:
           topic: ebus/09651c/set/08
           payload: "0"
           qos: 1
-      - service: logbook.log
+      - action: logbook.log
         data:
           name: "PAC z1 arrêt circuit"
           message: "Toutes vannes fermées → Z1OpMode=off écrit immédiatement."
@@ -268,18 +270,18 @@ automation:
   # Restauration du circuit z1 si une vanne s'ouvre.
   # Hysteresis à la REMONTÉE : attendre 5 min avant de restaurer
   # (évite les oscillations si la vanne se rouvre spontanément).
-  - alias: "PAC z1 : restauration circuit si vanne ouverte"
-    id: pac_z1_restauration
+  - id: pac_z1_restauration
+    alias: "PAC z1 : restauration circuit si vanne ouverte"
     mode: single
-    trigger:
-      - platform: state
+    triggers:
+      - trigger: state
         entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         to: "off"
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
-    action:
+    actions:
       # Attendre 5 min (hysteresis à la remontée)
       - delay: "00:05:00"
       # Re-vérifier que la vanne est toujours ouverte
@@ -290,35 +292,35 @@ automation:
       - variables:
           mode_memo: "{{ states('input_text.pac_mode_z1_memorise') }}"
           mode_a_ecrire: "{{ mode_memo if mode_memo in ['0', '1', '3'] else '3' }}"
-      - service: mqtt.publish
+      - action: mqtt.publish
         data:
           topic: ebus/09651c/set/08
           payload: "{{ mode_a_ecrire }}"
           qos: 1
       # Effacer le timestamp
-      - service: input_text.set_value
+      - action: input_text.set_value
         target:
           entity_id: input_text.pac_tout_vanes_fermees_depuis
         data:
           value: ""
-      - service: logbook.log
+      - action: logbook.log
         data:
           name: "PAC z1 restauration circuit"
           message: "Vanne rouverte → Z1OpMode={{ mode_a_ecrire }} restauré après 5 min."
 
   # Écriture de la consigne z1 = max des consignes des vannes ouvertes
-  - alias: "PAC z1 : écriture consigne max vannes ouvertes"
-    id: pac_z1_ecriture_consigne
+  - id: pac_z1_ecriture_consigne
+    alias: "PAC z1 : écriture consigne max vannes ouvertes"
     mode: single
-    trigger:
-      - platform: time_pattern
+    triggers:
+      - trigger: time_pattern
         minutes: "/5"
-      - platform: state
+      - trigger: state
         entity_id: input_select.pac_source_pilotage_z1
         to: "HA"
-      - platform: homeassistant
+      - trigger: homeassistant
         event: start
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
@@ -328,7 +330,7 @@ automation:
       - condition: numeric_state
         entity_id: sensor.pac_z1_temperature_moyenne_sondes
         above: 5       # garde-fou mesure absurde
-    action:
+    actions:
       - variables:
           consigne: "{{ states('sensor.pac_z1_consigne_max_vannes_ouvertes') | float(21.0) }}"
           actuelle: "{{ states('sensor.pac_z1_consigne_effective') | float(none) }}"
@@ -336,12 +338,12 @@ automation:
       - condition: template
         value_template: >-
           {{ actuelle is none or (actuelle - consigne) | abs > 0.5 }}
-      - service: mqtt.publish
+      - action: mqtt.publish
         data:
           topic: ebus/09651c/set/12
           payload: "{{ '%.1f' % consigne }}"
           qos: 1
-      - service: input_text.set_value
+      - action: input_text.set_value
         target:
           entity_id: input_text.pac_derniere_ecriture_ha_z1
         data:
@@ -352,37 +354,37 @@ automation:
   # ══════════════════════════════════════════════════════════════════════════
 
   # Écriture de la consigne z2 = consigne HA manuelle
-  - alias: "PAC z2 : écriture consigne"
-    id: pac_z2_ecriture_consigne
+  - id: pac_z2_ecriture_consigne
+    alias: "PAC z2 : écriture consigne"
     mode: single
-    trigger:
-      - platform: time_pattern
+    triggers:
+      - trigger: time_pattern
         minutes: "/5"
-      - platform: state
+      - trigger: state
         entity_id: input_select.pac_source_pilotage_z2
         to: "HA"
-      - platform: homeassistant
+      - trigger: homeassistant
         event: start
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z2
         state: "HA"
       - condition: numeric_state
         entity_id: sensor.pac_z2_temperature_moyenne_sondes
         above: 5
-    action:
+    actions:
       - variables:
           consigne: "{{ states('input_number.pac_consigne_ha_z2') | float(21.0) }}"
           actuelle: "{{ states('sensor.pac_z2_consigne_effective') | float(none) }}"
       - condition: template
         value_template: >-
           {{ actuelle is none or (actuelle - consigne) | abs > 0.5 }}
-      - service: mqtt.publish
+      - action: mqtt.publish
         data:
           topic: ebus/09651c/set/13
           payload: "{{ '%.1f' % consigne }}"
           qos: 1
-      - service: input_text.set_value
+      - action: input_text.set_value
         target:
           entity_id: input_text.pac_derniere_ecriture_ha_z2
         data:
@@ -393,12 +395,12 @@ automation:
   # ══════════════════════════════════════════════════════════════════════════
 
   # Détection de contre-ordre z1 (règle 5)
-  - alias: "PAC z1 : détection contre-ordre"
-    id: pac_z1_contre_ordre
-    trigger:
-      - platform: state
+  - id: pac_z1_contre_ordre
+    alias: "PAC z1 : détection contre-ordre"
+    triggers:
+      - trigger: state
         entity_id: sensor.pac_z1_consigne_effective
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
@@ -407,19 +409,19 @@ automation:
           {% set last = states('input_text.pac_derniere_ecriture_ha_z1') %}
           {{ last not in ['unknown', 'unavailable', '']
              and ((now() - strptime(last, '%Y-%m-%dT%H:%M:%S.%f%z')).total_seconds() | default(9999)) > 120 }}
-    action:
-      - service: logbook.log
+    actions:
+      - action: logbook.log
         data:
           name: "PAC z1 contre-ordre"
           message: "Consigne effective {{ trigger.to_state.state }} sans écriture HA récente."
 
   # Détection de contre-ordre z2 (règle 5)
-  - alias: "PAC z2 : détection contre-ordre"
-    id: pac_z2_contre_ordre
-    trigger:
-      - platform: state
+  - id: pac_z2_contre_ordre
+    alias: "PAC z2 : détection contre-ordre"
+    triggers:
+      - trigger: state
         entity_id: sensor.pac_z2_consigne_effective
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z2
         state: "HA"
@@ -428,62 +430,62 @@ automation:
           {% set last = states('input_text.pac_derniere_ecriture_ha_z2') %}
           {{ last not in ['unknown', 'unavailable', '']
              and ((now() - strptime(last, '%Y-%m-%dT%H:%M:%S.%f%z')).total_seconds() | default(9999)) > 120 }}
-    action:
-      - service: logbook.log
+    actions:
+      - action: logbook.log
         data:
           name: "PAC z2 contre-ordre"
           message: "Consigne effective {{ trigger.to_state.state }} sans écriture HA récente."
 
   # Repli de sécurité z1 : sondes Zigbee perdues 30 min → source miPro (règle 7)
-  - alias: "PAC z1 : repli miPro si sondes indisponibles"
-    id: pac_z1_repli
-    trigger:
-      - platform: state
+  - id: pac_z1_repli
+    alias: "PAC z1 : repli miPro si sondes indisponibles"
+    triggers:
+      - trigger: state
         entity_id: sensor.pac_z1_temperature_moyenne_sondes
         to: "unavailable"
         for: "00:30:00"
-      - platform: state
+      - trigger: state
         entity_id: sensor.pac_z1_temperature_moyenne_sondes
         to: "unknown"
         for: "00:30:00"
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
-    action:
-      - service: input_select.select_option
+    actions:
+      - action: input_select.select_option
         target:
           entity_id: input_select.pac_source_pilotage_z1
         data:
           option: "miPro"
-      - service: notify.persistent_notification
+      - action: notify.persistent_notification
         data:
           title: "PAC z1 : repli miPro"
           message: "Sondes Zigbee indisponibles 30 min : source rendue au miPro."
 
   # Repli de sécurité z2 : sondes Zigbee perdues 30 min → source miPro (règle 7)
-  - alias: "PAC z2 : repli miPro si sondes indisponibles"
-    id: pac_z2_repli
-    trigger:
-      - platform: state
+  - id: pac_z2_repli
+    alias: "PAC z2 : repli miPro si sondes indisponibles"
+    triggers:
+      - trigger: state
         entity_id: sensor.pac_z2_temperature_moyenne_sondes
         to: "unavailable"
         for: "00:30:00"
-      - platform: state
+      - trigger: state
         entity_id: sensor.pac_z2_temperature_moyenne_sondes
         to: "unknown"
         for: "00:30:00"
-    condition:
+    conditions:
       - condition: state
         entity_id: input_select.pac_source_pilotage_z2
         state: "HA"
-    action:
-      - service: input_select.select_option
+    actions:
+      - action: input_select.select_option
         target:
           entity_id: input_select.pac_source_pilotage_z2
         data:
           option: "miPro"
-      - service: notify.persistent_notification
+      - action: notify.persistent_notification
         data:
           title: "PAC z2 : repli miPro"
           message: "Sondes Zigbee indisponibles 30 min : source rendue au miPro."
