@@ -20,9 +20,22 @@
 #  - Règle 5 : détection de contre-ordre (Remote/planning miPro).
 #  - Règle 7 : repli de sécurité si sondes Zigbee indisponibles.
 #
-# Prérequis firmware : interface MQTT ebusd-compatible. Le firmware ESP32 publie
-# ses valeurs sur ebus<id>/values/<commande> et souscrit ebus<id>/set/<clé>.
-# Adapter les topics ci-dessous si le rootTopic du firmware diffère de « ebusd ».
+# Prérequis firmware : interface MQTT native du firmware esp-ebus (pas ebusd).
+# Device « esp-ebus » : id 09651c (3 derniers octets de l'adresse MAC WiFi,
+# visible sur http://<device>/api/v1/system), rootTopic vide → root = ebus/09651c/,
+# mqttPayload=json_multi, haEnabled=true.
+#   - valeurs       : ebus/09651c/values/<commande> (en minuscules), payload JSON —
+#                     {"value":v} si la commande n'a qu'un champ, sinon
+#                     {"champ":v,...} ; publié en QoS 0, non retain.
+#   - disponibilité : ebus/09651c/available ({"value":"online"|"offline"},
+#                     retain + Last Will à {"value":"offline"}).
+#   - écritures     : ebus/09651c/set/<clé>, payload brut (nombre ou texte),
+#                     où <clé> = "key" de config/saunier-duval/pac.json :
+#                     08=Mipro/Zone1/OpMode, 09=Mipro/Zone2/OpMode,
+#                     12=Mipro/Zone1/RoomTempDesired, 13=Mipro/Zone2/RoomTempDesired.
+#                     Nécessite busWriteEnabled=true sur le device (fact n°5).
+#                     Les entités découvertes par le firmware écrivent sur les
+#                     mêmes topics (command_topic ebus/09651c/set/<clé>).
 
 input_select:
   pac_source_pilotage_z1:
@@ -127,52 +140,80 @@ template:
           ] | map('float', none) | reject('none') | list %}
           {{ (rooms | sum / rooms | count) | round(1) if rooms | count > 0 else 'unavailable' }}
 
-  # ── Libellés des zones (lus du miPro via firmware) ───────────────────────
-  - sensor:
-      - name: "PAC zone 1 libellé"
-        unique_id: pac_zone1_libelle
-        state: "{{ states('sensor.mipro_zone1_name') }}"
-        availability: >-
-          {{ states('sensor.mipro_zone1_name') not in ['unknown', 'unavailable'] }}
-      - name: "PAC zone 2 libellé"
-        unique_id: pac_zone2_libelle
-        state: "{{ states('sensor.mipro_zone2_name') }}"
-        availability: >-
-          {{ states('sensor.mipro_zone2_name') not in ['unknown', 'unavailable'] }}
-
 mqtt:
   sensor:
+    # Topics du firmware esp-ebus (device 09651c) — voir en-tête du fichier.
+    # Les availability_* exploitation le Last Will ebus/09651c/available.
     # ── Zone 1 ──
     - name: "PAC z1 consigne effective"
-      state_topic: "ebusd/700/Z1ActualRoomTempDesired"
+      state_topic: "ebus/09651c/values/mipro/zone1/roomtempdesired"
+      value_template: "{{ value_json.value }}"
       unit_of_measurement: "°C"
       device_class: temperature
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
     - name: "PAC z1 mode opératoire"
-      state_topic: "ebusd/700/OpMode"
+      # Valeur numérique brute (0=off, 1=auto, 3=night) : les automations
+      # la relisent et la réécrivent telle quelle sur ebus/09651c/set/08.
+      state_topic: "ebus/09651c/values/mipro/zone1/opmode"
+      value_template: "{{ value_json.value }}"
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
     # ── Zone 2 ──
     - name: "PAC z2 consigne effective"
-      state_topic: "ebusd/700/Z2ActualRoomTempDesired"
+      state_topic: "ebus/09651c/values/mipro/zone2/roomtempdesired"
+      value_template: "{{ value_json.value }}"
       unit_of_measurement: "°C"
       device_class: temperature
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
     # ── Commun ──
-    - name: "PAC SetMode miPro (passif)"
-      state_topic: "ebusd/hmu/SetMode"
-      value_template: "{{ value_json.hcmode.value if value_json is mapping else value }}"
-      json_attributes_topic: "ebusd/hmu/SetMode"
     - name: "PAC départ"
-      state_topic: "ebusd/hmu/FlowTemp"
+      state_topic: "ebus/09651c/values/hmu/status01"
+      value_template: "{{ value_json.flowtemp }}"
       unit_of_measurement: "°C"
       device_class: temperature
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
     - name: "PAC départ demandé"
-      state_topic: "ebusd/hmu/TargetFlowTemp"
+      state_topic: "ebus/09651c/values/hmu/targetflowtemp"
+      value_template: "{{ value_json.value }}"
       unit_of_measurement: "°C"
       device_class: temperature
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
     - name: "PAC état"
-      state_topic: "ebusd/hmu/State"
-      value_template: "{{ value_json.state.value if value_json is mapping else value }}"
+      # Valeur numérique brute du champ state de HMU/State
+      # (1=ready, 9=heating, 11=error, 17=cooling, 129=heating_water).
+      state_topic: "ebus/09651c/values/hmu/state"
+      value_template: "{{ value_json.state }}"
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
     - name: "PAC pompe"
-      state_topic: "ebusd/hmu/Status01"
-      value_template: "{{ value_json.pumpstate.text if value_json is mapping and value_json.pumpstate is mapping else value }}"
+      # Mapping texte du champ pumpstate de HMU/Status01
+      # (profil sensor_enum_pumpstate de profiles/ha_profiles.json).
+      state_topic: "ebus/09651c/values/hmu/status01"
+      value_template: >-
+        {% set m = {0: 'off', 1: 'on', 2: 'overrun', 4: 'hwc'} %}
+        {{ m[value_json.pumpstate] if value_json.pumpstate in m else value_json.pumpstate }}
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
+    # ── Libellés des zones (commandes 27/29 du miPro) ───────────────────────
+    # Lus directement sur le bus : le profil « sensor_text » n'existe pas dans
+    # profiles/ha_profiles.json, le firmware ne les découvre donc pas en entités.
+    # Mêmes unique_id que les anciens template sensors → mêmes entités HA.
+    - name: "PAC zone 1 libellé"
+      unique_id: pac_zone1_libelle
+      state_topic: "ebus/09651c/values/mipro/zone1/name"
+      value_template: "{{ value_json.value }}"
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
+    - name: "PAC zone 2 libellé"
+      unique_id: pac_zone2_libelle
+      state_topic: "ebus/09651c/values/mipro/zone2/name"
+      value_template: "{{ value_json.value }}"
+      availability_topic: "ebus/09651c/available"
+      availability_template: "{{ value_json.value }}"
 
 automation:
   # ══════════════════════════════════════════════════════════════════════════
@@ -187,7 +228,7 @@ automation:
     mode: single
     trigger:
       - platform: state
-        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         to: "on"
       - platform: homeassistant
         event: start
@@ -196,7 +237,7 @@ automation:
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
       - condition: state
-        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         state: "on"
     action:
       # Mémoriser le timestamp de l'arrêt
@@ -216,7 +257,7 @@ automation:
       # Écrire OpMode=off (valeur 0) sur le miPro IMMÉDIATEMENT
       - service: mqtt.publish
         data:
-          topic: ebusd/700/OpMode/set
+          topic: ebus/09651c/set/08
           payload: "0"
           qos: 1
       - service: logbook.log
@@ -232,7 +273,7 @@ automation:
     mode: single
     trigger:
       - platform: state
-        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         to: "off"
     condition:
       - condition: state
@@ -243,7 +284,7 @@ automation:
       - delay: "00:05:00"
       # Re-vérifier que la vanne est toujours ouverte
       - condition: state
-        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         state: "off"
       # Restaurer le mode mémorisé (ou night par défaut)
       - variables:
@@ -251,7 +292,7 @@ automation:
           mode_a_ecrire: "{{ mode_memo if mode_memo in ['0', '1', '3'] else '3' }}"
       - service: mqtt.publish
         data:
-          topic: ebusd/700/OpMode/set
+          topic: ebus/09651c/set/08
           payload: "{{ mode_a_ecrire }}"
           qos: 1
       # Effacer le timestamp
@@ -282,7 +323,7 @@ automation:
         entity_id: input_select.pac_source_pilotage_z1
         state: "HA"
       - condition: state
-        entity_id: binary_sensor.pac_z1_tout_vanes_fermees
+        entity_id: binary_sensor.pac_z1_toutes_vannes_fermees
         state: "off"   # ne pas écrire si toutes vannes fermées (circuit arrêté)
       - condition: numeric_state
         entity_id: sensor.pac_z1_temperature_moyenne_sondes
@@ -297,7 +338,7 @@ automation:
           {{ actuelle is none or (actuelle - consigne) | abs > 0.5 }}
       - service: mqtt.publish
         data:
-          topic: ebusd/700/Z1ActualRoomTempDesired/set
+          topic: ebus/09651c/set/12
           payload: "{{ '%.1f' % consigne }}"
           qos: 1
       - service: input_text.set_value
@@ -338,7 +379,7 @@ automation:
           {{ actuelle is none or (actuelle - consigne) | abs > 0.5 }}
       - service: mqtt.publish
         data:
-          topic: ebusd/700/Z2ActualRoomTempDesired/set
+          topic: ebus/09651c/set/13
           payload: "{{ '%.1f' % consigne }}"
           qos: 1
       - service: input_text.set_value
