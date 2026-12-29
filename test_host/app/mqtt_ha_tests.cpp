@@ -87,6 +87,17 @@ void registerMultiTempCommand() {
   command_manager.insertCommand(Command::fromJson(reader));
 }
 
+void registerEnumCommand() {
+  command_manager.wipeCommands();
+  std::string json =
+      R"({"key":"03","name":"HMU/State","read_cmd":"08b5110107",)"
+      R"("write_cmd":"","interval":0,"master":false,)"
+      R"("fields":[{"name":"onoff","profile":"uint8","position":4,)"
+      R"("ha_profile":"sensor_enum_onoff"}]})";
+  ebus::detail::JsonReader reader(json);
+  command_manager.insertCommand(Command::fromJson(reader));
+}
+
 bool payloadContains(const PublishedMessage& msg, std::string_view needle) {
   return msg.payload.find(needle) != std::string::npos;
 }
@@ -210,6 +221,25 @@ TEST_CASE("MqttHA skips fields without HA profile", "[mqttha]") {
   ha.publishComponent(cmd, 0, false);
 
   REQUIRE(recorder.messages.empty());
+}
+
+TEST_CASE("MqttHA enum sensor omits state_class and carries options",
+          "[mqttha]") {
+  Recorder recorder;
+  registerEnumCommand();
+  MqttHA ha = makeHa(recorder);
+
+  const Command* cmd = command_manager.findCommand("03");
+  REQUIRE(cmd != nullptr);
+  ha.publishComponent(cmd, 0, false);
+
+  REQUIRE(recorder.messages.size() == 1);
+  const PublishedMessage& msg = recorder.messages[0];
+  REQUIRE(payloadContains(msg, R"("device_class":"enum")"));
+  // HA requires the options list on enum sensors...
+  REQUIRE(payloadContains(msg, R"("options":["off","on"])"));
+  // ...and forbids state_class on them.
+  REQUIRE_FALSE(payloadContains(msg, "state_class"));
 }
 
 TEST_CASE("MqttHA device info carries thing identity", "[mqttha]") {

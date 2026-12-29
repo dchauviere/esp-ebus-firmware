@@ -384,6 +384,12 @@ void MqttHA::publishComponent(const Command* command, size_t field_idx,
         if (profile && profile->entity_category && profile->entity_category[0])
           writer.writeField("entity_category", profile->entity_category);
 
+        // HA forbids state_class on enum device classes: the reported state is
+        // a labelled text, not a measurement.
+        const bool enum_device_class =
+            profile && profile->device_class &&
+            std::strcmp(profile->device_class, "enum") == 0;
+
         if (component == "binary_sensor" || component == "switch") {
           char payload_on_buf[mqtt_ha_buffer_limits::max_payload_buf_length],
               payload_off_buf[mqtt_ha_buffer_limits::max_payload_buf_length];
@@ -407,7 +413,8 @@ void MqttHA::publishComponent(const Command* command, size_t field_idx,
         }
 
         if (component == "sensor") {
-          if (profile && profile->state_class && profile->state_class[0])
+          if (!enum_device_class && profile && profile->state_class &&
+              profile->state_class[0])
             writer.writeField("state_class", profile->state_class);
           // Use field-specific unit
           writer.writeField("unit_of_measurement",
@@ -437,11 +444,13 @@ void MqttHA::publishComponent(const Command* command, size_t field_idx,
           // Plain payloads are text; map through int for the numeric keys.
           auto opt = createOptions(
               profile, plain ? std::string_view("(value | int)") : value_expr);
+          // HA expects the options list on enum sensors; selects always
+          // carry it.
+          if (component == "select" || enum_device_class) {
+            auto options = writer.arrayScope("options");
+            for (const auto& s : opt.options) writer.writeValue(s);
+          }
           if (component == "select") {
-            {
-              auto options = writer.arrayScope("options");
-              for (const auto& s : opt.options) writer.writeValue(s);
-            }
             writer.writeField("command_template", opt.cmd_map);
           }
           writer.writeField("value_template", opt.value_map);

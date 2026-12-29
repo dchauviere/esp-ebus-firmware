@@ -267,6 +267,13 @@ esp_err_t CommandsApi::handleCommandsUpload(httpd_req_t* req) {
 
   std::fclose(file);
 
+  // Clear the previous discovery configs (retained) before loading the new
+  // command set: a field whose HA component changed (sensor -> select, ...)
+  // would otherwise leave its old retained config in the broker.
+  if (instance_->mqtt_ha_.isEnabled()) {
+    instance_->mqtt_ha_.removeComponents();
+  }
+
   int64_t bytes = instance_->command_manager_.loadCommandsFrom(tmp_path);
   if (bytes < 0) {
     std::remove(tmp_path);
