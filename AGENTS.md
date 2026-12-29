@@ -28,20 +28,20 @@ les exigences du projet. Les adaptations identifiées :
 
 Les deux sources de vérité restantes :
 
-- `ebusd/` — le daemon de référence (C++). La couche protocole eBUS exacte (frames, CRC,
-  échappement, arbitrage, timings) y est implémentée : `ebusd/src/lib/ebus/`. L'interface
-  MQTT et la découverte Home Assistant y sont : `ebusd/src/ebusd/mqtthandler.*` et
-  `ebusd/contrib/etc/ebusd/mqtt-hassio.cfg`.
-- `ebusd-configuration/` — les définitions de messages par appareil au format TypeSpec
+- `evidences/ebusd/` — le daemon de référence (C++). La couche protocole eBUS exacte (frames, CRC,
+  échappement, arbitrage, timings) y est implémentée : `evidences/ebusd/src/lib/ebus/`. L'interface
+  MQTT et la découverte Home Assistant y sont : `evidences/ebusd/src/ebusd/mqtthandler.*` et
+  `evidences/ebusd/contrib/etc/ebusd/mqtt-hassio.cfg`.
+- `evidences/ebusd-configuration/` — les définitions de messages par appareil au format TypeSpec
   (`.tsp` dans `src/vaillant/`), compilées en CSV servis par le CDN ebus.github.io.
 
 Le code de travail principal :
 
-- `esp-ebus-firmware/` — fork (`github.com/dchauviere/esp-ebus-firmware`) du firmware
+- `./` — fork (`github.com/dchauviere/esp-ebus-firmware`) du firmware
   esp-ebus (danielkucera), PlatformIO + ESP-IDF, cible ESP32-C3. C'est ici que l'on
   adapte.
-- `ebus-lib/` — fork (`github.com/dchauviere/ebus`) de la bibliothèque eBUS utilisée par
-  le firmware (symlink `esp-ebus-firmware/lib/ebus -> ../../ebus-lib` en mode local).
+- `lib/ebus/` — fork (`github.com/dchauviere/ebus`) de la bibliothèque eBUS utilisée par
+  le firmware.
 
 ## Skills du projet (charger avec le tool `skill` avant toute tâche)
 
@@ -59,23 +59,23 @@ sources. En cas de doute, l'agent doit re-vérifier dans le code source cité
 
 ## Documents du projet
 
-- `esp-ebus-firmware/docs/observations-bus-pac-2025-12-10.md` — observations vérifiées issues d'une capture
+- `docs/observations-bus-pac-2025-12-10.md` — observations vérifiées issues d'une capture
   réelle du bus (2025-12-10) : topologie du bus de l'installation (HMU01 maîtresse 0x03/0x08,
   VRC 700 0x10/0x15 et 0xEC, VR_70 0x52, VWZIO 0x71/0x76 = module hydraulique, FMU00 0xE8 =
   unité extérieure), messages décodés avec leurs layouts, messages encore inconnus à
   décoder, et prochaines étapes. **À lire avant toute tâche touchant aux messages bus**, et
   à mettre à jour après chaque nouvelle capture ou décodage.
-- `esp-ebus-firmware/docs/mise-en-route-ebusd-shield-v5.md` — matériel disponible (eBUS Adapter Shield v5,
+- `docs/mise-en-route-ebusd-shield-v5.md` — matériel disponible (eBUS Adapter Shield v5,
   supporté nativement par ebusd en protocole enhanced) et procédure de démarrage d'ebusd
   pour les captures : lecture seule, scan, grab, branchement MQTT/Home Assistant.
   **À lire avant toute campagne de capture ou test sur le bus réel.**
-- `esp-ebus-firmware/docs/configuration-installation-pac.md` — configuration réelle de
+- `docs/configuration-installation-pac.md` — configuration réelle de
   l'installation : les deux zones de chauffe (RAD = radiateurs sous-sol avec
   vannes thermostatiques Zigbee ; PLAFOND = plafonds chauffants rez-de-chaussée,
   probablement le circuit mixé MC2 du VR_70), paramétrage miPro (2 zones en
   réduit 22 °C), stratégie par zone, points à valider par capture.
   **À lire avant toute tâche touchant au pilotage des zones.**
-- `esp-ebus-firmware/docs/reference-champs-pac.md` — référence des 30 commandes / 41 champs PAC
+- `docs/reference-champs-pac.md` — référence des 30 commandes / 41 champs PAC
   configurés dans le firmware : trames, positions, types, échelles, valeurs
   possibles (enums sourcées), descriptions et valeurs observées ; sa §6 recense
   en plus le catalogue des champs définis dans les `.tsp` mais **non encore
@@ -83,11 +83,11 @@ sources. En cas de doute, l'agent doit re-vérifier dans le code source cité
   choisir les prochains champs à récupérer. **À lire avant
   toute tâche touchant aux champs lus sur la PAC ou aux entités Home Assistant**,
   et à mettre à jour à chaque correction de mapping ou nouvelle observation.
-- `esp-ebus-firmware/docs/strategie-pilotage-ha-conflits.md` — architecture cible de pilotage depuis Home
+- `docs/strategie-pilotage-ha-conflits.md` — architecture cible de pilotage depuis Home
   Assistant sans ebusd (régulation via sondes Zigbee), niveaux d'écriture bus (SetMode
   direct vs consignes du contrôleur 0x15) et règles d'arbitrage avec le miPro et le
   Remote. **À lire avant toute tâche touchant au pilotage ou aux écritures.**
-- `esp-ebus-firmware/docs/Vaillant_ebus.pdf` (+ extraction texte `esp-ebus-firmware/docs/Vaillant_ebus.txt`, même contenu) —
+- `docs/Vaillant_ebus.pdf` (+ extraction texte `docs/Vaillant_ebus.txt`, même contenu) —
   « eBUS Specification, Application Layer, Vaillant specific extensions » **V0.6.0 (2014)**,
   document **communautaire non officiel** (cf. son disclaimer) établi sur un système
   **VRS620 + chaudière ecoVIT, génération antérieure aux HMU**. Utile pour la grammaire des
@@ -97,7 +97,7 @@ sources. En cas de doute, l'agent doit re-vérifier dans le code source cité
   **À ne jamais utiliser comme source d'une constante pour la PAC** : ses layouts B5 10
   et ses adresses esclaves (0x23/0x25/0x26/0x50/0xEC) ne correspondent pas à l'installation
   observée ; toute valeur y figurant doit être confrontée aux `.tsp` et aux observations.
-- `.scratch/esp-ebus-analysis/` — analyse détaillée d'esp-ebus-firmware et d'ebus-lib
+- `docs/esp-ebus-analysis/` — analyse détaillée d'esp-ebus-firmware et d'ebus-lib
   (mode bridge, variante INTERNAL, couche protocole, synthèse des enseignements).
 
 ## Faits structurants (à ne jamais violer)
@@ -105,8 +105,8 @@ sources. En cas de doute, l'agent doit re-vérifier dans le code source cité
 1. **Le bus eBUS physique** : 2400 bauds, 8N1, half-duplex, 2 fils, repos MARK (24 V).
    Tout passe par l'échappement 0xA9 (ESC) et le CRC8 polynomial 0x9B, init 0x00,
    calculé **sur le flux échappé** (piège n°1 de tout portage).
-2. **Saunier Duval = fabricant 0xB5 (Vaillant)** (`ebusd/src/lib/ebus/data.cpp:1035`).
-   Les fichiers de config applicables sont ceux de `ebusd-configuration/src/vaillant/`,
+2. **Saunier Duval = fabricant 0xB5 (Vaillant)** (`evidences/ebusd/src/lib/ebus/data.cpp:1035`).
+   Les fichiers de config applicables sont ceux de `evidences/ebusd-configuration/src/vaillant/`,
    en particulier `08.hmu.tsp` (Heat Manager Unit = contrôleur PAC) et `25.ehp.hwc.tsp`
    (circuit ECS), plus la pièce d'identité du scan pour choisir la variante.
 3. **Le contrôleur PAC se pilote principalement par le message `SetMode` (B5 10 00)**
@@ -114,14 +114,14 @@ sources. En cas de doute, l'agent doit re-vérifier dans le code source cité
    familles `B5 11 01` (Status01 : températures), `B5 1A 05 FF32/FF34` (live monitor,
    rendements, heures compresseur) et les registres `B5 09 0D/0E`.
 4. **MQTT vu de Home Assistant** : pas d'exigence de compatibilité avec les topics
-   ebusd (`ebusd/<circuit>/<name>` — cf. `ebusd/src/ebusd/mqtthandler.cpp:69,493`).
+   ebusd (`ebusd/<circuit>/<name>` — cf. `evidences/ebusd/src/ebusd/mqtthandler.cpp:69,493`).
    Le firmware utilise sa propre structure de topics et sa propre découverte HA ;
    ce qui compte : entités découvertes avec unités et bornes correctes (config de
    découverte publiée avec retain, LWT d'indisponibilité), valeurs sur
    `<root>values/<commande>` en JSON plat **sans retain** (les valeurs ne
    survivent pas à un redémarrage du broker — assumé), écritures possibles depuis
    HA dans la limite du fact n°5. La source de vérité pour les payloads est le
-   code du firmware (`esp-ebus-firmware/src/app/mqtt.cpp`, `mqtt_ha.cpp`,
+   code du firmware (`src/app/mqtt.cpp`, `mqtt_ha.cpp`,
    `command.cpp:320-327`), pas `mqtt-hassio.cfg`.
 5. **Sécurité** : les écritures eBUS sur une PAC peuvent perturber, voire endommager
    l'installation (avertissement explicite dans `ebusd-configuration/README.md`).
@@ -130,18 +130,18 @@ sources. En cas de doute, l'agent doit re-vérifier dans le code source cité
 
 ## Règles de travail dans ce dépôt
 
-- `ebusd/` et `ebusd-configuration/` restent des **références en lecture seule** :
+- `evidences/ebusd/` et `evidences/ebusd-configuration/` restent des **références en lecture seule** :
   ne jamais les modifier pour « faire fonctionner » le firmware. S'inspirer, extraire,
   citer — ne pas patcher.
-- Le code se modifie dans `esp-ebus-firmware/` et `ebus-lib/` (les forks) — ce sont des
+- Le code se modifie dans `evidences/esp-ebus-firmware/` et `lib/ebus/` (les forks) — ce sont des
   dépôts git autonomes pointant sur GitHub ; y travailler en respectant l'historique
   upstream (commits propres, pas d'écrasement).
 - Toute constante (timing, CRC, valeur de registre, échelle) doit être sourcée depuis le
   code ou un `.tsp` cité, pas retrouvée de mémoire ni copiée d'un projet tiers.
-- Toute retouche de la couche protocole dans `ebus-lib/` se vérifie contre la source de
+- Toute retouche de la couche protocole dans `lib/ebus/` se vérifie contre la source de
   vérité ebusd : table CRC8 à `ebusd/src/lib/ebus/symbol.cpp:38-65`, échappement à
   `symbol.cpp:120-145` et `protocol_direct.cpp:263-268`, types à `datatype.cpp`, et les
-  exemples `@example` des `.tsp` de `ebusd-configuration/` comme fixtures de décodage.
+  exemples `@example` des `.tsp` de `evidences/ebusd-configuration/` comme fixtures de décodage.
 - Langue : documents et commentaires en français, identifiants de code en anglais.
 
 ## Mise à jour du firmware sur le device (procédure vérifiée)
@@ -159,7 +159,7 @@ Device : `esp-ebus.local` (192.168.168.235), env PlatformIO `esp32-c3-shieldv5-i
    `curl -X POST -H "Content-Type: application/octet-stream" \
      --data-binary @.pio/build/esp32-c3-shieldv5-internal-ota/firmware.bin \
      http://esp-ebus.local/api/v1/upgrade/upload`
-   (endpoints enregistrés dans `esp-ebus-firmware/src/system/upgrade_manager.cpp` :
+   (endpoints enregistrés dans `src/system/upgrade_manager.cpp` :
    `/api/v1/upgrade/upload`, `/api/v1/upgrade/http` — le device tire le .bin d'une URL —
    et `GET /api/v1/upgrade/status`.)
 4. **`commands.json` (config des commandes) s'injecte séparément**, sans reflash :

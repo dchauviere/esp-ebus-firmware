@@ -1,18 +1,18 @@
 ---
 name: saunier-duval-pac
-description: Charge ce skill pour choisir, encoder ou décoder les messages eBUS d'une pompe à chaleur Saunier Duval (groupe Vaillant, MF 0xB5) — commandes B5 xx, registres, types de données, échelles, valeurs d'énumération, écritures autorisées. Source : ebusd-configuration/src/vaillant/ de ce dépôt.
+description: Charge ce skill pour choisir, encoder ou décoder les messages eBUS d'une pompe à chaleur Saunier Duval (groupe Vaillant, MF 0xB5) — commandes B5 xx, registres, types de données, échelles, valeurs d'énumération, écritures autorisées. Source : evidences/ebusd-configuration/src/vaillant/ de ce dépôt.
 ---
 
 # Messages eBUS d'une PAC Saunier Duval
 
 Saunier Duval appartient au groupe Vaillant : ses PAC (Geosplit, Althea, HPI…)
 parlent le dialecte Vaillant avec code fabricant **0xB5** et se pilotent via les
-fichiers `ebusd-configuration/src/vaillant/`. Le contrôleur PAC est la
+fichiers `evidences/ebusd-configuration/src/vaillant/`. Le contrôleur PAC est la
 **Heat Manager Unit (HMU)**, ZZ 0x08, fichier `08.hmu.tsp` (+ variante `08.hmu.HW5103.tsp`).
 
 ## 1. Grammaire des définitions (TypeSpec → CSV)
 
-- Fichiers `.tsp` compilés en CSV (`npx tsp compile --emit @ebusd/ebus-typespec src/main.tsp`),
+- Fichiers `.tsp` compilés en CSV (`npx tsp compile --emit @ebusd/ebus-typespec evidences/ebusd-configuration/src/main.tsp`),
   servis sur https://ebus.github.io/<langue>/vaillant/.
 - Circuit et ZZ sont déduits du nom de fichier : `ZZ.[IDENT.][CIRCUIT.][.HWvvvv][.SWvvvv]`
   → `08.hmu.tsp` = ZZ 0x08, circuit `hmu` ; `25.ehp.hwc.tsp` = ZZ 0x25, circuit `hwc`.
@@ -122,5 +122,5 @@ Circuit (du nom de fichier) → topic ebusd : `hmu`, `ehp`, `bai`, `hwc`, `cc`, 
   `hmu/TargetTempHwc`, `hmu/HwcMode`.
 - **Écritures** : `hmu/SetMode` (B5 10 00), `hmu/StatusCirPump`, registres `hwc`,
   consigne ECS via l'unité salle si présente.
-- Toujours vérifier une commande inconnue dans `ebusd-configuration/src/vaillant/*.tsp`
+- Toujours vérifier une commande inconnue dans `evidences/ebusd-configuration/src/vaillant/*.tsp`
   (et ses `@example`) avant de l'utiliser.
