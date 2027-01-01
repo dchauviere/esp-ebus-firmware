@@ -85,31 +85,42 @@ template:
   # ── Zone 1 (RAD) : vannes et sondes ──────────────────────────────────────
   - binary_sensor:
       # Toutes les vannes z1 sont fermées (aucune en chauffe)
+      # Règle : une vanne est fermée si hvac_mode == 'off' OU hvac_action == 'idle'
       - name: "PAC z1 toutes vannes fermées"
         unique_id: pac_z1_tout_ferme
         state: >
-          {% set vannes = [
-            states('climate.radiateur_bureau'),
-            states('climate.radiateur_salle_de_bain_bas'),
-            states('climate.radiateur_mae')
-          ] %}
-          {{ vannes | select('in', ['heat', 'auto']) | list | count == 0 }}
+          {% set fermee_bureau = is_state('climate.radiateur_bureau', 'off')
+             or is_state_attr('climate.radiateur_bureau', 'hvac_action', 'idle') %}
+          {% set fermee_sdb = is_state('climate.radiateur_salle_de_bain_bas', 'off')
+             or is_state_attr('climate.radiateur_salle_de_bain_bas', 'hvac_action', 'idle') %}
+          {% set fermee_mae = is_state('climate.radiateur_chambre_mae', 'off')
+             or is_state_attr('climate.radiateur_chambre_mae', 'hvac_action', 'idle') %}
+          {{ fermee_bureau and fermee_sdb and fermee_mae }}
 
   - sensor:
       # Consigne max des vannes z1 ouvertes (attribut temperature du climate)
+      # Vanne ouverte = hvac_mode != 'off' ET hvac_action != 'idle'
       - name: "PAC z1 consigne max vannes ouvertes"
         unique_id: pac_z1_consigne_max
         unit_of_measurement: "°C"
         device_class: temperature
         state: >
           {% set consignes = [] %}
-          {% for v in ['radiateur_bureau', 'radiateur_salle_de_bain_bas', 'radiateur_mae'] %}
-            {% set hvac = states('climate.' ~ v) %}
-            {% if hvac in ['heat', 'auto'] %}
-              {% set t = state_attr('climate.' ~ v, 'temperature') | float(none) %}
-              {% if t is not none %}{% set consignes = consignes + [t] %}{% endif %}
-            {% endif %}
-          {% endfor %}
+          {% if not is_state('climate.radiateur_bureau', 'off')
+             and not is_state_attr('climate.radiateur_bureau', 'hvac_action', 'idle') %}
+            {% set t = state_attr('climate.radiateur_bureau', 'temperature') | float(none) %}
+            {% if t is not none %}{% set consignes = consignes + [t] %}{% endif %}
+          {% endif %}
+          {% if not is_state('climate.radiateur_salle_de_bain_bas', 'off')
+             and not is_state_attr('climate.radiateur_salle_de_bain_bas', 'hvac_action', 'idle') %}
+            {% set t = state_attr('climate.radiateur_salle_de_bain_bas', 'temperature') | float(none) %}
+            {% if t is not none %}{% set consignes = consignes + [t] %}{% endif %}
+          {% endif %}
+          {% if not is_state('climate.radiateur_chambre_mae', 'off')
+             and not is_state_attr('climate.radiateur_chambre_mae', 'hvac_action', 'idle') %}
+            {% set t = state_attr('climate.radiateur_chambre_mae', 'temperature') | float(none) %}
+            {% if t is not none %}{% set consignes = consignes + [t] %}{% endif %}
+          {% endif %}
           {{ consignes | max if consignes | count > 0 else none }}
 
       # Moyenne des sondes z1 (toutes pièces)
